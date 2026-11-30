@@ -1,0 +1,3141 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#061a12">
+    <link rel="manifest" href="data:application/manifest+json,{&quot;name&quot;:&quot;香港廣東麻雀&quot;,&quot;short_name&quot;:&quot;廣東麻雀&quot;,&quot;display&quot;:&quot;standalone&quot;,&quot;orientation&quot;:&quot;landscape&quot;,&quot;background_color&quot;:&quot;#061a12&quot;,&quot;theme_color&quot;:&quot;#061a12&quot;}">
+    <title>香港廣東麻雀 Online - Hong Kong Cantonese Mahjong</title>
+    <!-- Tailwind CSS for UI structure -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- MQTT over WSS for Multi-Broker Mobile 4G/5G Online Room Sync -->
+    <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+    <!-- PeerJS for Optional WebRTC Voice Mic Chat -->
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script>
+        if (window.tailwind) {
+            tailwind.config = {
+                theme: {
+                    extend: {
+                        colors: {
+                            tableGreen: '#0f5436',
+                            feltGreen: '#146b45',
+                            borderGreen: '#0a3824',
+                            mahjongBone: '#fffef0',
+                            mahjongGreen: '#1b633e',
+                            goldAccent: '#fbbf24',
+                        }
+                    }
+                }
+            };
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap');
+
+        html, body {
+            height: 100dvh;
+            width: 100vw;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            background-color: #061a12;
+        }
+
+        /* 3D Mahjong Tile Styles - High Contrast Ivory & Crisp Border */
+        .mj-tile {
+            position: relative;
+            background: linear-gradient(160deg, #ffffff 0%, #fcfaf2 80%, #efe6cf 100%);
+            border: 1.5px solid #cbd5e1;
+            border-radius: 7px;
+            box-shadow: 0 3px 5px rgba(0,0,0,0.35), inset 0 1.5px 1px #ffffff, 0 4px 0 #0f4c30;
+            transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            touch-action: manipulation;
+        }
+
+        button, input {
+            touch-action: manipulation;
+        }
+
+        .mj-tile-south {
+            width: clamp(34px, 11.2vw, 44px);
+            height: clamp(48px, 15.5vw, 62px);
+        }
+
+        @media (min-width: 640px) {
+            .mj-tile-south {
+                width: clamp(44px, 5.2vw, 64px);
+                height: clamp(64px, 7.5vw, 92px);
+            }
+        }
+
+        .mj-tile:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 12px rgba(0,0,0,0.45), inset 0 1.5px 1px #ffffff, 0 4px 0 #0f4c30;
+        }
+
+        .mj-tile.selected {
+            transform: translateY(-8px);
+            border-color: #f59e0b;
+            box-shadow: 0 0 0 2.5px #fbbf24, 0 10px 14px rgba(0,0,0,0.45), 0 4px 0 #0f4c30;
+        }
+
+        @media (min-width: 640px) {
+            .mj-tile:hover {
+                transform: translateY(-6px);
+            }
+            .mj-tile.selected {
+                transform: translateY(-12px);
+            }
+        }
+
+        .mj-tile.highlighted {
+            border-color: #0284c7;
+            box-shadow: 0 0 0 3px #38bdf8, 0 4px 10px rgba(56, 189, 248, 0.65);
+            background: #fef9c3;
+        }
+
+        .mj-tile.back {
+            background: linear-gradient(145deg, #1d8252 0%, #105936 85%, #0a3d24 100%);
+            border: 1px solid #289e65;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.2);
+        }
+
+        /* Discard River Tile Styles */
+        .river-tile {
+            background: linear-gradient(160deg, #ffffff 0%, #faf6ea 100%);
+            border: 1px solid #cbd5e1;
+            border-radius: 5px;
+            box-shadow: 0 2px 3px rgba(0,0,0,0.3), 0 2px 0 #0d4028;
+            flex-shrink: 0;
+        }
+
+        /* ======================================================================
+           MOBILE LANDSCAPE (手機打橫寬屏模式: orientation: landscape & max-height: 560px)
+           ====================================================================== */
+        @media (orientation: landscape) and (max-height: 560px) {
+            #top-hud {
+                min-height: 32px !important;
+                height: 34px !important;
+                padding-top: 2px !important;
+                padding-bottom: 2px !important;
+            }
+
+            #table-felt {
+                padding-top: 34px !important;
+                padding-bottom: 88px !important;
+                padding-left: 72px !important;
+                padding-right: 72px !important;
+            }
+
+            #player-north-zone {
+                flex-direction: row !important;
+                justify-content: center !important;
+                align-items: center !important;
+                gap: 8px !important;
+                padding-top: 2px !important;
+            }
+
+            #player-north-zone > div:last-child {
+                margin-top: 0 !important;
+            }
+
+            #river-2, #river-0 {
+                max-width: 440px !important;
+                max-height: 32px !important;
+                flex-wrap: nowrap !important;
+                overflow-x: auto !important;
+            }
+
+            #river-3, #river-1 {
+                grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+                max-width: 156px !important;
+                max-height: 62px !important;
+            }
+
+            .river-tile-item {
+                width: 22px !important;
+                height: 29px !important;
+            }
+
+            #center-compass {
+                width: 74px !important;
+                height: 74px !important;
+                border-width: 2px !important;
+            }
+
+            #center-compass-icon {
+                font-size: 16px !important;
+            }
+
+            #center-wind-text {
+                font-size: 13px !important;
+            }
+
+            #center-turn-indicator {
+                font-size: 9px !important;
+                margin-top: 0 !important;
+            }
+
+            .opp-tile-vertical {
+                width: 22px !important;
+                height: 8px !important;
+            }
+
+            .opp-tile-horizontal {
+                width: 18px !important;
+                height: 25px !important;
+            }
+
+            #player-south-zone {
+                padding-top: 2px !important;
+                padding-bottom: 8px !important;
+            }
+
+            #south-info-bar {
+                margin-bottom: 2px !important;
+            }
+
+            #hand-0 {
+                min-height: 52px !important;
+                flex-wrap: nowrap !important;
+                gap: 2px !important;
+            }
+
+            .mj-tile-south {
+                width: clamp(36px, 5.4vw, 48px) !important;
+                height: clamp(50px, 13.8dvh, 66px) !important;
+                border-radius: 5px !important;
+                box-shadow: 0 2px 4px rgba(0,0,0,0.35), inset 0 1px 1px #ffffff, 0 3px 0 #0f4c30 !important;
+            }
+
+            .mj-tile:hover {
+                transform: translateY(-4px) !important;
+            }
+
+            .mj-tile.selected {
+                transform: translateY(-7px) !important;
+            }
+
+            #lobby-card {
+                padding: 12px 16px !important;
+                max-width: 560px !important;
+            }
+
+            #settlement-card {
+                padding: 12px 16px !important;
+                max-width: 620px !important;
+            }
+
+            #fan-list-box {
+                max-height: 76px !important;
+                margin-bottom: 8px !important;
+                padding: 6px 10px !important;
+            }
+        }
+
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(0,0,0,0.2);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.3);
+            border-radius: 3px;
+        }
+
+        @keyframes activeGlow {
+            0%, 100% { box-shadow: 0 0 8px #fbbf24; }
+            50% { box-shadow: 0 0 20px #fbbf24; }
+        }
+        .active-player-glow {
+            animation: activeGlow 1.8s infinite;
+        }
+
+        @keyframes bubblePop {
+            0% { opacity: 0; transform: scale(0.8) translateY(6px); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .chat-bubble {
+            animation: bubblePop 0.2s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="h-[100dvh] w-screen flex flex-col justify-between select-none text-white font-sans bg-emerald-950 overflow-hidden">
+
+    <!-- TOP HUD BAR -->
+    <header id="top-hud" class="w-full bg-black/75 backdrop-blur-md px-1.5 sm:px-3 py-1 flex flex-nowrap items-center justify-between gap-1 border-b border-emerald-800/50 z-30 flex-shrink-0 min-h-[38px] sm:min-h-[44px]">
+        <div class="flex items-center space-x-1 sm:space-x-2 min-w-0">
+            <button onclick="openLobbyModal()" class="bg-emerald-900 hover:bg-emerald-800 border border-amber-400/60 px-1.5 sm:px-2.5 py-0.5 rounded-md sm:rounded-lg text-[10px] sm:text-xs md:text-sm font-black text-amber-300 flex items-center whitespace-nowrap shadow">
+                <span class="mr-0.5">🏠</span><span id="room-status-badge">大廳/開房</span>
+            </button>
+            <div id="round-wind-display" class="bg-emerald-900/90 border border-emerald-600/60 px-1.5 sm:px-2 py-0.5 rounded-md sm:rounded-lg text-[10px] sm:text-sm md:text-base font-bold text-amber-200 whitespace-nowrap truncate">
+                東圈 東局 (莊: 東家)
+            </div>
+            <div id="wall-count-display" class="bg-emerald-900/90 border border-emerald-600/60 px-1.5 sm:px-2 py-0.5 rounded-md sm:rounded-lg text-[10px] sm:text-sm md:text-base font-bold text-emerald-100 flex items-center whitespace-nowrap">
+                餘<span id="wall-count" class="text-amber-300 mx-0.5 font-black text-xs sm:text-base md:text-lg">84</span>張
+            </div>
+        </div>
+
+        <div class="flex items-center space-x-1 sm:space-x-2 flex-shrink-0">
+            <button id="min-fan-btn" onclick="toggleMinFanRule()" class="bg-amber-600 hover:bg-amber-500 text-slate-950 font-black px-1.5 sm:px-3 py-0.5 sm:py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs md:text-sm shadow transition border border-amber-300 whitespace-nowrap">
+                3番起糊
+            </button>
+            <button id="sound-btn" onclick="toggleSound()" class="bg-emerald-800 hover:bg-emerald-700 text-white font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg text-[11px] sm:text-xs md:text-sm border border-emerald-600 flex items-center whitespace-nowrap">
+                🔊<span class="hidden lg:inline ml-1">音效: 開</span>
+            </button>
+            <button id="voice-btn" onclick="toggleVoice()" class="bg-emerald-800 hover:bg-emerald-700 text-white font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg text-[11px] sm:text-xs md:text-sm border border-emerald-600 flex items-center whitespace-nowrap">
+                🗣️<span class="hidden lg:inline ml-1">粵語: 開</span>
+            </button>
+            <button id="mic-btn" onclick="toggleMicChat()" class="bg-emerald-800 hover:bg-emerald-700 text-white font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg text-[11px] sm:text-xs md:text-sm border border-emerald-600 flex items-center whitespace-nowrap" title="Online 語音開咪對話">
+                🎤<span class="hidden lg:inline ml-1">開咪</span>
+            </button>
+            <button id="landscape-btn" onclick="toggleLandscapeFullscreen()" class="bg-sky-800 hover:bg-sky-700 text-white font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs md:text-sm border border-sky-500 flex items-center whitespace-nowrap" title="手機打橫自動寬屏提示">
+                📱<span class="ml-0.5">橫屏</span>
+            </button>
+            <button id="restart-btn" onclick="handleRestartClick()" class="bg-red-700 hover:bg-red-600 text-white font-black px-1.5 sm:px-3 py-0.5 sm:py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs md:text-sm shadow transition border border-red-500 whitespace-nowrap">
+                新一局
+            </button>
+        </div>
+    </header>
+
+    <!-- MAIN MAHJONG TABLE ARENA -->
+    <main class="relative flex-1 min-h-0 w-full max-w-7xl mx-auto p-1 sm:p-1.5 flex flex-col justify-between items-center overflow-hidden">
+
+        <!-- TABLE BACKGROUND FELT & CENTER RIVERS -->
+        <div id="table-felt" class="absolute inset-1 sm:inset-1.5 bg-gradient-to-b from-feltGreen to-tableGreen rounded-2xl border-2 sm:border-4 md:border-8 border-emerald-900/80 shadow-2xl z-0 flex flex-col justify-between items-center pt-12 pb-36 px-6 sm:pt-16 sm:pb-36 sm:px-14 overflow-hidden">
+            
+            <!-- Top Discard River (Opposite Seat) -->
+            <div id="river-2" class="flex flex-wrap gap-0.5 sm:gap-1 max-w-[230px] sm:max-w-[540px] max-h-[60px] sm:max-h-24 justify-center items-start overflow-hidden"></div>
+
+            <!-- Middle Arena with Left River, Compass, and Right River -->
+            <div class="w-full flex justify-between items-center gap-1 sm:px-4 my-auto">
+                <!-- Left Discard River (Prev Seat) -->
+                <div id="river-3" class="grid grid-cols-4 sm:grid-cols-6 gap-0.5 sm:gap-1 max-w-[96px] sm:max-w-[230px] max-h-[90px] sm:max-h-28 items-center justify-start overflow-hidden"></div>
+
+                <!-- Center Compass Box -->
+                <div id="center-compass" class="w-20 h-20 sm:w-32 sm:h-32 md:w-40 md:h-40 rounded-full border-2 sm:border-4 border-emerald-700/50 bg-emerald-950/60 flex flex-col items-center justify-center pointer-events-none p-1 shadow-inner z-10 flex-shrink-0">
+                    <div id="center-compass-icon" class="text-amber-400/30 font-black text-xl sm:text-4xl md:text-5xl select-none leading-none">🀄</div>
+                    <div id="center-wind-text" class="text-amber-300 font-black text-sm sm:text-xl md:text-2xl tracking-widest drop-shadow leading-tight">
+                        東圈
+                    </div>
+                    <div id="center-turn-indicator" class="text-emerald-200 font-bold text-[9px] sm:text-xs md:text-sm mt-0.5 text-center leading-tight px-1">
+                        等待開局...
+                    </div>
+                </div>
+
+                <!-- Right Discard River (Next Seat) -->
+                <div id="river-1" class="grid grid-cols-4 sm:grid-cols-6 gap-0.5 sm:gap-1 max-w-[96px] sm:max-w-[230px] max-h-[90px] sm:max-h-28 items-center justify-end overflow-hidden"></div>
+            </div>
+
+            <!-- Bottom Discard River (Your Seat) -->
+            <div id="river-0" class="flex flex-wrap gap-0.5 sm:gap-1 max-w-[230px] sm:max-w-[540px] max-h-[60px] sm:max-h-24 justify-center items-end overflow-hidden"></div>
+        </div>
+
+        <!-- TOP PLAYER (OPPOSITE SEAT) -->
+        <div id="player-north-zone" class="relative z-10 w-full flex flex-col items-center pt-0.5 flex-shrink-0">
+            <div class="relative flex items-center space-x-1.5 sm:space-x-2 bg-black/65 px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full border border-emerald-600/60 shadow whitespace-nowrap">
+                <span id="badge-2" class="bg-amber-500 text-slate-950 font-black px-1.5 sm:px-2 py-0.2 rounded-full text-[10px] sm:text-sm">北</span>
+                <span id="name-2" class="font-bold text-[11px] sm:text-sm text-white">北家</span>
+                <span id="score-2" class="text-amber-300 font-black text-[11px] sm:text-sm">25,000 分</span>
+                <span id="dealer-2" class="hidden bg-red-600 text-white text-[10px] font-black px-1 py-0.2 rounded">莊</span>
+                <div id="bubble-2" class="hidden chat-bubble absolute top-full mt-1 left-1/2 -translate-x-1/2 bg-white text-slate-950 font-black text-xs sm:text-sm px-3 py-1 rounded-2xl shadow-xl border-2 border-amber-400 z-40 whitespace-nowrap max-w-[220px] truncate"></div>
+            </div>
+            <div class="flex items-center space-x-1.5 sm:space-x-2 mt-0.5">
+                <div id="melds-2" class="flex space-x-0.5 sm:space-x-1"></div>
+                <div id="hand-2" class="flex space-x-0.5 opacity-90"></div>
+            </div>
+        </div>
+
+        <!-- MIDDLE SIDE PLAYERS (LEFT & RIGHT) -->
+        <div class="relative z-10 w-full flex justify-between items-center my-auto px-0.5 sm:px-1 pointer-events-none">
+            <!-- LEFT PLAYER (PREV SEAT) -->
+            <div id="player-west-zone" class="relative flex flex-col items-start space-y-0.5 sm:space-y-1 pointer-events-auto">
+                <div id="bubble-3" class="hidden chat-bubble absolute -top-8 left-0 bg-white text-slate-950 font-black text-xs sm:text-sm px-2.5 py-1 rounded-2xl shadow-xl border-2 border-amber-400 z-40 whitespace-nowrap max-w-[180px] truncate"></div>
+                <div class="flex items-center space-x-1 bg-black/65 px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-full border border-emerald-600/60 shadow whitespace-nowrap">
+                    <span id="badge-3" class="bg-amber-500 text-slate-950 font-black px-1.5 py-0.2 rounded-full text-[10px] sm:text-xs">西</span>
+                    <span id="name-3" class="font-bold text-[10px] sm:text-xs text-white">西家</span>
+                    <span id="score-3" class="text-amber-300 font-bold text-[10px] sm:text-xs">25,000</span>
+                    <span id="dealer-3" class="hidden bg-red-600 text-white text-[9px] font-black px-1 rounded">莊</span>
+                </div>
+                <div id="melds-3" class="flex flex-col space-y-0.5"></div>
+                <div id="hand-3" class="flex flex-col space-y-[1px] sm:space-y-0.5 opacity-90"></div>
+            </div>
+
+            <!-- RIGHT PLAYER (NEXT SEAT) -->
+            <div id="player-east-zone" class="relative flex flex-col items-end space-y-0.5 sm:space-y-1 pointer-events-auto">
+                <div id="bubble-1" class="hidden chat-bubble absolute -top-8 right-0 bg-white text-slate-950 font-black text-xs sm:text-sm px-2.5 py-1 rounded-2xl shadow-xl border-2 border-amber-400 z-40 whitespace-nowrap max-w-[180px] truncate"></div>
+                <div class="flex items-center space-x-1 bg-black/65 px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-full border border-emerald-600/60 shadow whitespace-nowrap">
+                    <span id="dealer-1" class="hidden bg-red-600 text-white text-[9px] font-black px-1 rounded">莊</span>
+                    <span id="score-1" class="text-amber-300 font-bold text-[10px] sm:text-xs">25,000</span>
+                    <span id="name-1" class="font-bold text-[10px] sm:text-xs text-white">東家</span>
+                    <span id="badge-1" class="bg-amber-500 text-slate-950 font-black px-1.5 py-0.2 rounded-full text-[10px] sm:text-xs">東</span>
+                </div>
+                <div id="melds-1" class="flex flex-col space-y-0.5"></div>
+                <div id="hand-1" class="flex flex-col space-y-[1px] sm:space-y-0.5 opacity-90"></div>
+            </div>
+        </div>
+
+        <!-- BOTTOM PLAYER (YOU - ALWAYS PINNED AT BOTTOM) -->
+        <div id="player-south-zone" class="relative z-30 w-full flex flex-col items-center pb-1 pt-1 flex-shrink-0 bg-emerald-950/75 backdrop-blur-xs rounded-b-xl sm:rounded-b-2xl border-t border-emerald-700/50">
+
+            <!-- Floating Chat Drawer (Quick Cantonese Phrases & Custom Input) -->
+            <div id="chat-drawer" class="hidden absolute bottom-full mb-2 left-2 right-2 sm:left-auto sm:right-4 sm:w-80 bg-emerald-950/95 border-2 border-amber-400 rounded-2xl p-3 shadow-2xl z-50">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-black text-amber-300">💬 廣東話快速吹水 (自動讀出)</span>
+                    <button onclick="toggleChatDrawer()" class="text-xs text-slate-300 hover:text-white font-bold px-1.5">✕</button>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5 mb-2">
+                    <button onclick="sendChatPhrase('快啲啦，等到花兒都謝了！')" class="bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-bold py-1.5 px-2 rounded-lg text-left truncate border border-emerald-600">⏰ 快啲啦，等好耐！</button>
+                    <button onclick="sendChatPhrase('諗緊呀，唔好催！')" class="bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-bold py-1.5 px-2 rounded-lg text-left truncate border border-emerald-600">🤔 諗緊呀，唔好催！</button>
+                    <button onclick="sendChatPhrase('嘩！呢鋪大牌喇！')" class="bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-bold py-1.5 px-2 rounded-lg text-left truncate border border-emerald-600">🔥 嘩！呢鋪大牌喇！</button>
+                    <button onclick="sendChatPhrase('多謝晒！啱啱好！')" class="bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-bold py-1.5 px-2 rounded-lg text-left truncate border border-emerald-600">🙏 多謝晒！啱啱好！</button>
+                    <button onclick="sendChatPhrase('唔好意思，食糊！')" class="bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-bold py-1.5 px-2 rounded-lg text-left truncate border border-emerald-600">😆 唔好意思，食糊！</button>
+                    <button onclick="sendChatPhrase('哎呀，差一隻咋！')" class="bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-bold py-1.5 px-2 rounded-lg text-left truncate border border-emerald-600">😭 哎呀，差一隻咋！</button>
+                </div>
+                <div class="flex space-x-1.5">
+                    <input id="custom-chat-input" type="text" maxlength="25" placeholder="輸入你想講嘅說話..." onkeydown="if(event.key==='Enter') sendCustomChat()" class="flex-1 bg-black/60 border border-emerald-600 rounded-lg px-2.5 py-1.5 text-xs text-white font-bold focus:outline-none focus:border-amber-400">
+                    <button onclick="sendCustomChat()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs px-3 py-1.5 rounded-lg whitespace-nowrap">發送</button>
+                </div>
+            </div>
+
+            <!-- Floating Tenpai & Interrupt Action Bar Row -->
+            <div class="absolute bottom-full left-0 right-0 mb-1 px-2 flex flex-col items-center space-y-1 pointer-events-none z-40">
+                <div id="bubble-0" class="hidden chat-bubble bg-amber-300 text-slate-950 font-black text-xs sm:text-sm px-3 py-1 rounded-2xl shadow-xl border-2 border-white whitespace-nowrap max-w-[280px] truncate"></div>
+                <div id="tenpai-banner" class="hidden pointer-events-auto bg-amber-500/95 text-slate-950 font-black px-2.5 sm:px-4 py-0.5 sm:py-1 rounded-lg sm:rounded-xl shadow-xl text-[11px] sm:text-sm md:text-base border border-amber-200 flex items-center space-x-1.5 max-w-full">
+                    <span class="text-sm sm:text-lg flex-shrink-0">💡</span>
+                    <span id="tenpai-text" class="truncate">聽牌中！</span>
+                </div>
+
+                <div id="action-bar" class="hidden pointer-events-auto bg-black/90 px-2.5 sm:px-4 py-1 sm:py-2 rounded-xl sm:rounded-2xl border-2 border-amber-400 shadow-2xl flex items-center space-x-1.5 sm:space-x-3">
+                    <button id="btn-hu" onclick="onActionClick('HU')" class="bg-red-600 hover:bg-red-500 text-white font-black text-sm sm:text-lg md:text-2xl px-3 sm:px-5 py-1 sm:py-2 rounded-lg sm:rounded-xl border border-red-300 shadow-lg transform active:scale-95 transition whitespace-nowrap">
+                        食糊<span class="hidden sm:inline"> (H)</span>
+                    </button>
+                    <button id="btn-kan" onclick="onActionClick('KAN')" class="bg-purple-600 hover:bg-purple-500 text-white font-black text-sm sm:text-lg md:text-2xl px-3 sm:px-5 py-1 sm:py-2 rounded-lg sm:rounded-xl border border-purple-300 shadow-lg transform active:scale-95 transition whitespace-nowrap">
+                        槓牌<span class="hidden sm:inline"> (K)</span>
+                    </button>
+                    <button id="btn-pong" onclick="onActionClick('PONG')" class="bg-blue-600 hover:bg-blue-500 text-white font-black text-sm sm:text-lg md:text-2xl px-3 sm:px-5 py-1 sm:py-2 rounded-lg sm:rounded-xl border border-blue-300 shadow-lg transform active:scale-95 transition whitespace-nowrap">
+                        碰牌<span class="hidden sm:inline"> (P)</span>
+                    </button>
+                    <button id="btn-chow" onclick="onActionClick('CHOW')" class="bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm sm:text-lg md:text-2xl px-3 sm:px-5 py-1 sm:py-2 rounded-lg sm:rounded-xl border border-emerald-300 shadow-lg transform active:scale-95 transition whitespace-nowrap">
+                        上牌<span class="hidden sm:inline"> (C)</span>
+                    </button>
+                    <button id="btn-pass" onclick="onActionClick('PASS')" class="bg-gray-600 hover:bg-gray-500 text-white font-black text-sm sm:text-lg md:text-2xl px-3 sm:px-5 py-1 sm:py-2 rounded-lg sm:rounded-xl border border-gray-300 shadow-lg transform active:scale-95 transition whitespace-nowrap">
+                        過<span class="hidden sm:inline"> (Space)</span>
+                    </button>
+                    <span id="action-timer-badge" class="hidden bg-amber-500/20 border border-amber-400 text-amber-300 font-black text-xs sm:text-sm px-2 py-1 rounded-lg whitespace-nowrap">
+                        15s
+                    </span>
+                </div>
+            </div>
+
+            <!-- Player Info & Melds Bar -->
+            <div id="south-info-bar" class="flex items-center justify-between w-full max-w-5xl px-2 sm:px-3 mb-1 gap-1.5 overflow-x-auto">
+                <div class="flex items-center space-x-1.5 bg-black/75 px-2.5 py-0.5 sm:py-1 rounded-full border border-amber-500/80 shadow flex-shrink-0 whitespace-nowrap">
+                    <span id="badge-0" class="bg-amber-400 text-slate-950 font-black px-1.5 sm:px-2 py-0.2 rounded-full text-xs sm:text-sm">南</span>
+                    <span id="name-0" class="font-black text-xs sm:text-sm text-amber-200">南家(你)</span>
+                    <span id="score-0" class="text-amber-300 font-black text-xs sm:text-sm">25,000 分</span>
+                    <span id="dealer-0" class="hidden bg-red-600 text-white text-[10px] font-black px-1 rounded">莊</span>
+                </div>
+
+                <button onclick="toggleChatDrawer()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs px-2.5 py-0.5 sm:py-1 rounded-full shadow border border-amber-200 flex items-center space-x-1 flex-shrink-0 whitespace-nowrap">
+                    <span>💬</span><span>吹水</span>
+                </button>
+
+                <div id="melds-0" class="flex space-x-1 flex-shrink-0"></div>
+
+                <div class="hidden lg:block text-amber-300/90 font-bold text-xs whitespace-nowrap">
+                    💡 點選牌張升起，再點一下即可打出
+                </div>
+            </div>
+
+            <!-- Human Hand Tiles -->
+            <div id="hand-0" class="w-full flex flex-wrap sm:flex-nowrap items-end justify-center gap-1 sm:gap-0 sm:space-x-1 px-1 min-h-[54px] sm:min-h-[90px] overflow-visible">
+            </div>
+        </div>
+    </main>
+
+    <!-- ONLINE LOBBY & ROOM MODAL -->
+    <div id="lobby-modal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+        <div id="lobby-card" class="bg-gradient-to-b from-emerald-900 to-slate-950 border-2 sm:border-4 border-amber-400 rounded-2xl sm:rounded-3xl p-4 sm:p-7 max-w-lg w-full text-center shadow-2xl my-auto max-h-[95dvh] overflow-y-auto">
+            <div class="flex items-center justify-center space-x-2 mb-1">
+                <span class="text-2xl sm:text-4xl">🀄</span>
+                <h2 class="text-xl sm:text-3xl font-black text-amber-400 tracking-wide">香港廣東麻雀 Online</h2>
+            </div>
+            <p class="text-xs sm:text-sm text-emerald-200 font-bold mb-3">多節點雲端互通 • 1–4 人開房自動補 AI</p>
+
+            <!-- Nickname Input -->
+            <div class="bg-black/40 p-2.5 sm:p-3 rounded-2xl border border-emerald-700/60 mb-3 text-left flex items-center space-x-2">
+                <label class="text-xs font-bold text-amber-300 whitespace-nowrap">玩家暱稱：</label>
+                <input id="player-nickname-input" type="text" maxlength="10" placeholder="輸入暱稱 (例如: 雀神阿明)" class="flex-1 bg-emerald-950 border border-emerald-600 rounded-xl px-3 py-1.5 text-white font-bold text-sm focus:outline-none focus:border-amber-400">
+            </div>
+
+            <!-- Lobby Step 1: Mode Selection -->
+            <div id="lobby-step-select" class="space-y-2.5">
+                <button onclick="startSoloMode()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm sm:text-lg py-2.5 sm:py-3 px-4 rounded-2xl shadow-lg border-2 border-emerald-300 transition flex items-center justify-center space-x-2">
+                    <span>🤖</span>
+                    <span>單機快速開局 (1人對3電腦AI)</span>
+                </button>
+
+                <div class="relative flex py-0.5 items-center">
+                    <div class="flex-grow border-t border-emerald-700"></div>
+                    <span class="flex-shrink mx-3 text-xs font-bold text-emerald-300">或 Online 4人朋友連線</span>
+                    <div class="flex-grow border-t border-emerald-700"></div>
+                </div>
+
+                <button onclick="createOnlineRoom()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm sm:text-lg py-2.5 sm:py-3 px-4 rounded-2xl shadow-lg border-2 border-amber-200 transition flex items-center justify-center space-x-2">
+                    <span>🏠</span>
+                    <span>建立 Online 房間 (做房主)</span>
+                </button>
+
+                <div class="bg-black/40 p-2.5 rounded-2xl border border-emerald-700/60">
+                    <div class="flex space-x-2">
+                        <input id="join-room-code-input" type="text" maxlength="120" oninput="handleRoomInputNormalize(this)" placeholder="輸入4位房號或貼上邀請連結" class="flex-1 bg-emerald-950 border border-emerald-600 rounded-xl px-3 py-1.5 text-center text-amber-300 font-black text-sm sm:text-base tracking-wider focus:outline-none focus:border-amber-400">
+                        <button onclick="joinOnlineRoom()" class="bg-blue-600 hover:bg-blue-500 text-white font-black px-4 sm:px-5 py-1.5 rounded-xl border border-blue-300 text-sm sm:text-base whitespace-nowrap">
+                            加入房間
+                        </button>
+                    </div>
+                </div>
+
+                <button id="resume-game-btn" onclick="closeLobbyModal()" class="hidden w-full bg-slate-700 hover:bg-slate-600 text-emerald-200 font-bold text-xs sm:text-sm py-2 rounded-xl border border-slate-500">
+                    返回進行中的牌局
+                </button>
+            </div>
+
+            <!-- Lobby Step 2: Waiting Room (Host & Guests) -->
+            <div id="lobby-step-room" class="hidden space-y-2.5">
+                <div class="bg-emerald-950/90 border-2 border-amber-400/80 rounded-2xl p-2.5">
+                    <div class="text-xs text-emerald-300 font-bold">房間號碼 (分享畀朋友輸入或傳送連結)</div>
+                    <div class="flex items-center justify-center space-x-3 my-1">
+                        <span id="display-room-code" class="text-2xl sm:text-4xl font-black text-amber-400 tracking-widest">----</span>
+                        <button onclick="copyInviteLink()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm px-3 py-1.5 rounded-xl shadow">
+                            📋 複製邀請連結
+                        </button>
+                    </div>
+                    <div id="copy-feedback" class="text-xs text-amber-300 font-bold h-4"></div>
+                </div>
+
+                <!-- 4 Seats Preview -->
+                <div class="bg-black/40 rounded-2xl p-2.5 border border-emerald-800 text-left space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-emerald-300">牌桌座位狀態 (未滿4人開局會自動補AI)：</span>
+                        <span id="relay-nodes-badge" class="text-[10px] font-bold text-emerald-400">節點同步中</span>
+                    </div>
+                    <div id="room-seats-list" class="grid grid-cols-2 gap-1.5"></div>
+                </div>
+
+                <div id="host-room-controls" class="hidden space-y-2">
+                    <button onclick="hostStartMultiplayerGame()" class="w-full bg-red-600 hover:bg-red-500 text-white font-black text-base sm:text-lg py-2.5 rounded-2xl shadow-xl border-2 border-red-300 transition">
+                        🀄 立即開始牌局 (空位補AI)
+                    </button>
+                </div>
+
+                <div id="guest-room-waiting" class="hidden bg-emerald-950/80 border border-emerald-600 rounded-xl py-2 px-3 text-amber-300 font-bold text-xs sm:text-sm">
+                    ⏳ 已成功入房！等待房主撳「開始牌局」...
+                </div>
+
+                <button onclick="leaveOnlineRoom()" class="w-full bg-gray-700 hover:bg-gray-600 text-white font-bold text-xs sm:text-sm py-2 rounded-xl">
+                    離開房間 / 返回大廳
+                </button>
+            </div>
+
+            <div id="lobby-status-msg" class="text-xs text-amber-300 font-bold mt-2 min-h-[16px]"></div>
+        </div>
+    </div>
+
+    <!-- CHOW / SELF-KAN SELECTION MODAL -->
+    <div id="chow-modal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-emerald-900 border-4 border-amber-400 rounded-3xl p-5 max-w-lg w-full text-center shadow-2xl max-h-[90dvh] overflow-y-auto">
+            <h3 class="text-xl sm:text-2xl font-black text-amber-300 mb-3">選擇上牌組合 (Chow Options)</h3>
+            <div id="chow-options" class="flex flex-col space-y-2.5 mb-4"></div>
+            <button onclick="closeChowModal()" class="bg-gray-600 hover:bg-gray-500 text-white font-bold text-base sm:text-lg px-6 py-2 rounded-xl">
+                取消 (Cancel)
+            </button>
+        </div>
+    </div>
+
+    <!-- SETTLEMENT / WIN MODAL -->
+    <div id="settlement-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-2 sm:p-4">
+        <div id="settlement-card" class="bg-gradient-to-b from-emerald-900 to-slate-950 border-2 sm:border-4 border-amber-400 rounded-2xl sm:rounded-3xl p-4 sm:p-8 max-w-2xl w-full text-center shadow-2xl max-h-[95dvh] overflow-y-auto">
+            <h2 id="settlement-title" class="text-2xl sm:text-5xl font-black text-amber-400 mb-1 sm:mb-3 tracking-wide">
+                恭喜食糊！
+            </h2>
+            <p id="settlement-subtitle" class="text-sm sm:text-2xl font-bold text-emerald-200 mb-2 sm:mb-6">
+                【南家】 自摸食糊
+            </p>
+
+            <div class="bg-emerald-950/80 p-2 sm:p-4 rounded-2xl border border-emerald-700/60 mb-2 sm:mb-6 flex flex-wrap items-center justify-center gap-1 sm:gap-2" id="winning-hand-display">
+            </div>
+
+            <div id="fan-list-box" class="bg-black/40 p-2.5 sm:p-4 rounded-2xl border border-emerald-800/80 mb-3 sm:mb-6 max-h-40 overflow-y-auto text-left">
+                <h4 class="text-amber-300 font-black text-sm sm:text-lg mb-1.5 border-b border-emerald-800 pb-1">番數明細 (Fan Breakdown)：</h4>
+                <ul id="fan-list" class="space-y-1 text-sm sm:text-lg font-bold text-slate-100">
+                </ul>
+            </div>
+
+            <div id="total-score-display" class="text-xl sm:text-3xl font-black text-amber-300 mb-3 sm:mb-5">
+                總計：8 番 (3,200 分)
+            </div>
+
+            <button id="next-round-btn" onclick="nextRound()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-lg sm:text-2xl px-6 sm:px-10 py-2 sm:py-3 rounded-2xl shadow-xl border-2 border-amber-200 transform active:scale-95 transition">
+                下一局 (Next Round)
+            </button>
+            <div id="guest-next-round-wait" class="hidden text-amber-300 font-bold text-base sm:text-lg">
+                ⏳ 等待房主開始下一局...
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* ==========================================================================
+           1. AUDIO, CANTONESE SPEECH & LANDSCAPE HELPER ENGINE
+           ========================================================================== */
+        let soundEnabled = true;
+        let voiceEnabled = true;
+        let audioCtx = null;
+
+        const CHINESE_NUMS = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+        const WIND_NAMES = ["東", "南", "西", "北"];
+
+        function initAudio() {
+            try {
+                if (!audioCtx) {
+                    const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtxClass) {
+                        audioCtx = new AudioCtxClass();
+                    }
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume().catch(() => {});
+                }
+            } catch (e) {}
+        }
+
+        function playTileSound() {
+            if (!soundEnabled) return;
+            try {
+                initAudio();
+                if (!audioCtx) return;
+                const now = audioCtx.currentTime;
+
+                const osc1 = audioCtx.createOscillator();
+                const gain1 = audioCtx.createGain();
+                osc1.type = 'sine';
+                osc1.frequency.setValueAtTime(880, now);
+                osc1.frequency.exponentialRampToValueAtTime(210, now + 0.055);
+                gain1.gain.setValueAtTime(0.55, now);
+                gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.055);
+
+                const osc2 = audioCtx.createOscillator();
+                const gain2 = audioCtx.createGain();
+                osc2.type = 'triangle';
+                osc2.frequency.setValueAtTime(1750, now);
+                osc2.frequency.exponentialRampToValueAtTime(420, now + 0.04);
+                gain2.gain.setValueAtTime(0.35, now);
+                gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.04);
+
+                osc1.connect(gain1);
+                gain1.connect(audioCtx.destination);
+                osc2.connect(gain2);
+                gain2.connect(audioCtx.destination);
+
+                osc1.start(now);
+                osc1.stop(now + 0.055);
+                osc2.start(now);
+                osc2.stop(now + 0.04);
+            } catch (e) {}
+        }
+
+        function speakCantonese(phrase, pitch = 1.05) {
+            if (!voiceEnabled || !phrase || !('speechSynthesis' in window)) return;
+            try {
+                window.speechSynthesis.cancel();
+                const utterance = new SpeechSynthesisUtterance(phrase);
+                utterance.lang = 'zh-HK';
+                utterance.rate = 1.12;
+                utterance.pitch = pitch;
+                window.speechSynthesis.speak(utterance);
+            } catch (e) {}
+        }
+
+        function speakDiscardedTile(tileCode, seatIdx = 0) {
+            const tileName = getTileName(tileCode);
+            if (!tileName) return;
+            const seatPitches = [1.0, 1.15, 0.92, 1.22];
+            speakCantonese(tileName, seatPitches[seatIdx] || 1.05);
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            const btn = document.getElementById('sound-btn');
+            if (btn) {
+                btn.innerHTML = soundEnabled
+                    ? `🔊<span class="hidden lg:inline ml-1">音效: 開</span>`
+                    : `🔇<span class="hidden lg:inline ml-1">音效: 關</span>`;
+            }
+            if (soundEnabled) playTileSound();
+        }
+
+        function toggleVoice() {
+            voiceEnabled = !voiceEnabled;
+            const btn = document.getElementById('voice-btn');
+            if (btn) {
+                btn.innerHTML = voiceEnabled
+                    ? `🗣️<span class="hidden lg:inline ml-1">粵語: 開</span>`
+                    : `🔇<span class="hidden lg:inline ml-1">粵語: 關</span>`;
+            }
+            if (voiceEnabled) speakCantonese("粵語報牌已開啟");
+        }
+
+        function updateLandscapeButtonLabel() {
+            const btn = document.getElementById('landscape-btn');
+            if (!btn) return;
+            const isLandscape = window.innerWidth > window.innerHeight;
+            btn.innerHTML = isLandscape
+                ? `📱<span class="ml-0.5">寬屏中</span>`
+                : `📱<span class="ml-0.5">橫屏</span>`;
+        }
+
+        function toggleLandscapeFullscreen() {
+            const isLandscape = window.innerWidth > window.innerHeight;
+            if (isLandscape) {
+                showSeatBubble(mySeat, '📱 已處於打橫寬屏模式！加到主畫面可隱藏網址列', false);
+            } else {
+                showSeatBubble(mySeat, '🔄 請直接將手機打橫，牌桌會自動切換寬屏模式！', false);
+            }
+        }
+
+        window.addEventListener('resize', updateLandscapeButtonLabel);
+        window.addEventListener('orientationchange', updateLandscapeButtonLabel);
+
+        /* ==========================================================================
+           2. HIGH-CONTRAST CANTONESE MAHJONG TILE SVG & NAME RENDERER
+           ========================================================================== */
+        function getTileName(tileCode) {
+            if (!tileCode || tileCode === 'BACK') return '';
+            const type = tileCode.slice(-1);
+            const num = parseInt(tileCode);
+            if (type === 'm') return `${CHINESE_NUMS[num]}萬`;
+            if (type === 'p') return `${CHINESE_NUMS[num]}筒`;
+            if (type === 's') return `${CHINESE_NUMS[num]}索`;
+            if (type === 'z') {
+                const zNames = { 1: '東風', 2: '南風', 3: '西風', 4: '北風', 5: '紅中', 6: '發財', 7: '白板' };
+                return zNames[num] || '';
+            }
+            return tileCode;
+        }
+
+        function getTileSVG(tileCode) {
+            if (!tileCode || tileCode === 'BACK') return '';
+            const type = tileCode.slice(-1);
+            const num = parseInt(tileCode);
+
+            let innerHtml = `<rect x="4" y="4" width="92" height="132" rx="8" fill="none" stroke="#e2e8f0" stroke-width="1.5"/>`;
+
+            if (type === 'm') {
+                const numStr = CHINESE_NUMS[num];
+                innerHtml += `
+                    <text x="50" y="46" text-anchor="middle" dominant-baseline="central" fill="#0f172a" font-size="48" font-weight="900" font-family="'Noto Sans TC', serif">${numStr}</text>
+                    <text x="50" y="102" text-anchor="middle" dominant-baseline="central" fill="#dc2626" font-size="46" font-weight="900" font-family="'Noto Sans TC', serif">萬</text>
+                `;
+            } else if (type === 'z') {
+                const charMap = { 1: '東', 2: '南', 3: '西', 4: '北', 5: '中', 6: '發', 7: '白' };
+                const colorMap = { 1: '#0f172a', 2: '#0f172a', 3: '#0f172a', 4: '#0f172a', 5: '#dc2626', 6: '#15803d', 7: '#1d4ed8' };
+                const char = charMap[num];
+                const color = colorMap[num];
+                if (num === 7) {
+                    innerHtml += `
+                        <rect x="16" y="18" width="68" height="104" rx="8" fill="none" stroke="#1d4ed8" stroke-width="7"/>
+                        <rect x="25" y="27" width="50" height="86" rx="4" fill="none" stroke="#1d4ed8" stroke-width="2.5"/>
+                    `;
+                } else {
+                    innerHtml += `<text x="50" y="72" text-anchor="middle" dominant-baseline="central" fill="${color}" font-size="${num === 5 ? 72 : 68}" font-weight="900" font-family="'Noto Sans TC', serif">${char}</text>`;
+                }
+            } else if (type === 'p') {
+                innerHtml += renderDotsSVG(num);
+            } else if (type === 's') {
+                innerHtml += renderBambooSVG(num);
+            }
+
+            return `<svg viewBox="0 0 100 140" class="w-full h-full select-none pointer-events-none">${innerHtml}</svg>`;
+        }
+
+        function renderDotsSVG(num) {
+            const red = "#dc2626", green = "#15803d", blue = "#1d4ed8";
+            const dot = (cx, cy, color, r = 13) => `
+                <circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}"/>
+                <circle cx="${cx}" cy="${cy}" r="${r * 0.68}" fill="none" stroke="#ffffff" stroke-width="${Math.max(1.8, r * 0.14)}"/>
+                <circle cx="${cx}" cy="${cy}" r="${r * 0.24}" fill="#ffffff"/>
+            `;
+            if (num === 1) return `
+                <circle cx="50" cy="70" r="36" fill="${green}"/>
+                <circle cx="50" cy="70" r="28" fill="#ffffff"/>
+                <circle cx="50" cy="70" r="22" fill="${red}"/>
+                <circle cx="50" cy="70" r="12" fill="none" stroke="#ffffff" stroke-width="3"/>
+                <circle cx="50" cy="70" r="5" fill="#ffffff"/>
+            `;
+            if (num === 2) return dot(50, 38, green, 18) + dot(50, 102, blue, 18);
+            if (num === 3) return dot(28, 30, blue, 15) + dot(50, 70, red, 15) + dot(72, 110, green, 15);
+            if (num === 4) return dot(30, 38, blue, 16) + dot(70, 38, green, 16) + dot(30, 102, green, 16) + dot(70, 102, blue, 16);
+            if (num === 5) return dot(28, 32, blue, 14) + dot(72, 32, green, 14) + dot(50, 70, red, 14) + dot(28, 108, green, 14) + dot(72, 108, blue, 14);
+            if (num === 6) return dot(30, 30, green, 14) + dot(70, 30, green, 14) + dot(30, 74, red, 14) + dot(70, 74, red, 14) + dot(30, 110, red, 14) + dot(70, 110, red, 14);
+            if (num === 7) return dot(24, 24, green, 12) + dot(50, 35, green, 12) + dot(76, 46, green, 12) + dot(30, 78, red, 13) + dot(70, 78, red, 13) + dot(30, 112, red, 13) + dot(70, 112, red, 13);
+            if (num === 8) return dot(31, 24, blue, 12.5) + dot(69, 24, blue, 12.5) + dot(31, 54, blue, 12.5) + dot(69, 54, blue, 12.5) + dot(31, 86, red, 12.5) + dot(69, 86, red, 12.5) + dot(31, 116, red, 12.5) + dot(69, 116, red, 12.5);
+            if (num === 9) return dot(24, 28, green, 12) + dot(50, 28, green, 12) + dot(76, 28, green, 12) + dot(24, 70, red, 12) + dot(50, 70, red, 12) + dot(76, 70, red, 12) + dot(24, 112, blue, 12) + dot(50, 112, blue, 12) + dot(76, 112, blue, 12);
+            return '';
+        }
+
+        function renderBambooSVG(num) {
+            const green = "#15803d", red = "#dc2626", blue = "#1d4ed8";
+            if (num === 1) {
+                return `
+                    <ellipse cx="50" cy="84" rx="22" ry="30" fill="${green}"/>
+                    <circle cx="50" cy="44" r="14" fill="${green}"/>
+                    <path d="M 50 38 L 68 43 L 50 48 Z" fill="#f59e0b"/>
+                    <circle cx="53" cy="42" r="3" fill="#ffffff"/>
+                    <circle cx="50" cy="84" r="11" fill="${red}"/>
+                    <path d="M 28 112 Q 50 128 72 112" fill="none" stroke="${blue}" stroke-width="5" stroke-linecap="round"/>
+                `;
+            }
+            const stick = (x, y, h, color) => `
+                <rect x="${x - 5.5}" y="${y}" width="11" height="${h}" rx="5" fill="${color}"/>
+                <rect x="${x - 2}" y="${y + 3}" width="4" height="${h - 6}" rx="2" fill="#ffffff" opacity="0.35"/>
+                <line x1="${x - 5.5}" y1="${y + h / 2}" x2="${x + 5.5}" y2="${y + h / 2}" stroke="#ffffff" stroke-width="2.5"/>
+            `;
+            if (num === 2) return stick(50, 20, 44, green) + stick(50, 76, 44, blue);
+            if (num === 3) return stick(50, 20, 42, green) + stick(30, 78, 42, red) + stick(70, 78, 42, green);
+            if (num === 4) return stick(32, 20, 44, blue) + stick(68, 20, 44, green) + stick(32, 76, 44, green) + stick(68, 76, 44, blue);
+            if (num === 5) return stick(26, 20, 42, green) + stick(74, 20, 42, blue) + stick(50, 49, 42, red) + stick(26, 78, 42, blue) + stick(74, 78, 42, green);
+            if (num === 6) return stick(28, 20, 44, green) + stick(50, 20, 44, green) + stick(72, 20, 44, green) + stick(28, 76, 44, blue) + stick(50, 76, 44, blue) + stick(72, 76, 44, blue);
+            if (num === 7) return stick(50, 14, 32, red) + stick(28, 52, 34, green) + stick(50, 52, 34, green) + stick(72, 52, 34, green) + stick(28, 92, 34, blue) + stick(50, 92, 34, blue) + stick(72, 92, 34, blue);
+            if (num === 8) return stick(28, 14, 32, green) + stick(50, 14, 32, green) + stick(72, 14, 32, green) + stick(34, 54, 32, red) + stick(66, 54, 32, red) + stick(28, 94, 32, blue) + stick(50, 94, 32, blue) + stick(72, 94, 32, blue);
+            if (num === 9) return stick(26, 14, 32, red) + stick(50, 14, 32, blue) + stick(74, 14, 32, green) + stick(26, 54, 32, red) + stick(50, 54, 32, blue) + stick(74, 54, 32, green) + stick(26, 94, 32, red) + stick(50, 94, 32, blue) + stick(74, 94, 32, green);
+            return '';
+        }
+
+        /* ==========================================================================
+           3. MULTI-BROKER SIMULTANEOUS WSS RELAY + AUTO-RECONNECT + AUTO AI BACKFILL
+           ========================================================================== */
+        const WSS_BROKERS = [
+            { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' },
+            { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
+            { name: 'Mosquitto', url: 'wss://test.mosquitto.org:8081/mqtt' }
+        ];
+        const PEER_ICE_CONFIG = {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' },
+                { urls: 'stun:stun.cloudflare.com:3478' }
+            ]
+        };
+
+        let netMode = 'SOLO'; // 'SOLO' | 'HOST' | 'GUEST'
+        let mqttClients = [];
+        let seenMsgIds = new Set();
+        let msgCounter = 0;
+        let myClientId = 'mjp_' + Math.random().toString(36).slice(2, 10);
+        let joinRetryTimer = null;
+        let joinTimeoutTimer = null;
+        let hostHeartbeatTimer = null;
+        let interruptCountdownInterval = null;
+        let interruptAutoPassTimeout = null;
+
+        let peer = null;
+        let currentRoomCode = '';
+        let mySeat = 0;
+        let lastBroadcastEventId = 0;
+        let lastSettlementData = null;
+
+        function getConnectedBrokerCount() {
+            return mqttClients.filter(c => c && c.connected).length;
+        }
+
+        const hostConn = {
+            get open() { return getConnectedBrokerCount() > 0 && netMode === 'GUEST'; },
+            send(data) { sendToHost(data); },
+            close() {}
+        };
+
+        let roomSeats = [
+            { name: '房主', isAI: false, clientId: null, peerId: null, connected: true },
+            { name: '電腦 AI 1', isAI: true, clientId: null, peerId: null, connected: false },
+            { name: '電腦 AI 2', isAI: true, clientId: null, peerId: null, connected: false },
+            { name: '電腦 AI 3', isAI: true, clientId: null, peerId: null, connected: false }
+        ];
+
+        function extractFourDigitRoom(rawStr) {
+            if (!rawStr) return '';
+            const trimmed = String(rawStr).trim();
+            const paramMatch = trimmed.match(/[?&]room=(\d{4})/i);
+            if (paramMatch) return paramMatch[1];
+            const digitsMatch = trimmed.match(/(\d{4})/);
+            return digitsMatch ? digitsMatch[1] : '';
+        }
+
+        function handleRoomInputNormalize(inputEl) {
+            if (!inputEl) return;
+            const val = inputEl.value;
+            if (val.length > 4) {
+                const extracted = extractFourDigitRoom(val);
+                if (extracted) {
+                    inputEl.value = extracted;
+                    setLobbyStatus(`📋 已自動識別邀請房號：${extracted}`);
+                }
+            }
+        }
+
+        function getPlayerNickname() {
+            const input = document.getElementById('player-nickname-input');
+            let val = input ? input.value.trim() : '';
+            if (!val) {
+                val = '雀友_' + Math.floor(100 + Math.random() * 900);
+                if (input) input.value = val;
+            }
+            try { localStorage.setItem('hk_mj_nickname', val); } catch (e) {}
+            return val;
+        }
+
+        function openLobbyModal() {
+            const modal = document.getElementById('lobby-modal');
+            modal.classList.remove('hidden');
+            const resumeBtn = document.getElementById('resume-game-btn');
+            if (gamePhase !== 'IDLE' && netMode === 'SOLO') {
+                resumeBtn.classList.remove('hidden');
+            } else {
+                resumeBtn.classList.add('hidden');
+            }
+        }
+
+        function closeLobbyModal() {
+            document.getElementById('lobby-modal').classList.add('hidden');
+        }
+
+        function setLobbyStatus(msg) {
+            const el = document.getElementById('lobby-status-msg');
+            if (el) el.innerText = msg;
+        }
+
+        function updateRelayNodesBadge() {
+            const badge = document.getElementById('relay-nodes-badge');
+            if (!badge) return;
+            const active = getConnectedBrokerCount();
+            badge.innerText = active > 0 ? `🟢 雲端通道 (${active}/${WSS_BROKERS.length})` : '🟡 重新連線中...';
+        }
+
+        function startSoloMode() {
+            cleanupPeer();
+            netMode = 'SOLO';
+            mySeat = 0;
+            currentRoomCode = '';
+            const nick = getPlayerNickname();
+            players[0].name = `${nick} (你)`;
+            players[0].isAI = false;
+            players[1].name = '東家 (AI)';
+            players[1].isAI = true;
+            players[2].name = '北家 (AI)';
+            players[2].isAI = true;
+            players[3].name = '西家 (AI)';
+            players[3].isAI = true;
+
+            document.getElementById('room-status-badge').innerText = '單機/開房';
+            closeLobbyModal();
+            startNewGame();
+        }
+
+        function cleanupPeer() {
+            stopMicChat();
+            clearInterruptTimers();
+            if (joinRetryTimer) { clearInterval(joinRetryTimer); joinRetryTimer = null; }
+            if (joinTimeoutTimer) { clearTimeout(joinTimeoutTimer); joinTimeoutTimer = null; }
+            if (hostHeartbeatTimer) { clearInterval(hostHeartbeatTimer); hostHeartbeatTimer = null; }
+            mqttClients.forEach(c => {
+                try { if (c) c.end(true); } catch (e) {}
+            });
+            mqttClients = [];
+            seenMsgIds.clear();
+            if (peer) {
+                try { peer.destroy(); } catch (e) {}
+                peer = null;
+            }
+        }
+
+        function isDuplicatePacket(msgId) {
+            if (!msgId) return false;
+            if (seenMsgIds.has(msgId)) return true;
+            seenMsgIds.add(msgId);
+            if (seenMsgIds.size > 500) {
+                const firstKey = seenMsgIds.values().next().value;
+                seenMsgIds.delete(firstKey);
+            }
+            return false;
+        }
+
+        function subscribeTopicsForClient(client, roomCode, isHost, onSubscribed) {
+            const topics = isHost
+                ? [`hkmj/v1/${roomCode}/host`]
+                : [
+                    `hkmj/v1/${roomCode}/client/${myClientId}`,
+                    `hkmj/v1/${roomCode}/lobby`,
+                    `hkmj/v1/${roomCode}/seat/+`,
+                    `hkmj/v1/${roomCode}/chat`
+                ];
+            client.subscribe(topics, { qos: 1 }, (err) => {
+                if (!err && typeof onSubscribed === 'function') {
+                    onSubscribed();
+                }
+            });
+        }
+
+        function connectMultiBrokerWss(roomCode, isHost, onFirstReady, onEachBrokerReady) {
+            const mqttLib = window.mqtt;
+            if (!mqttLib || typeof mqttLib.connect !== 'function') {
+                setLobbyStatus('⚠️ 連線模組未載入，請重新整理網頁或檢查網絡');
+                return;
+            }
+
+            let firstReadyFired = false;
+            let failedCount = 0;
+
+            WSS_BROKERS.forEach((broker, idx) => {
+                const clientOpts = {
+                    clientId: `${myClientId}_b${idx}_${Date.now().toString(36)}`,
+                    protocolVersion: 4,
+                    clean: true,
+                    connectTimeout: 6000,
+                    reconnectPeriod: 2000,
+                    keepalive: 20
+                };
+
+                if (!isHost) {
+                    clientOpts.will = {
+                        topic: `hkmj/v1/${roomCode}/host`,
+                        payload: JSON.stringify({
+                            _mid: `${myClientId}_will_${Date.now()}`,
+                            type: 'CLIENT_DISCONNECT',
+                            clientId: myClientId
+                        }),
+                        qos: 1,
+                        retain: false
+                    };
+                }
+
+                let client = null;
+                try {
+                    client = mqttLib.connect(broker.url, clientOpts);
+                } catch (err) {
+                    failedCount++;
+                    if (failedCount >= WSS_BROKERS.length && !firstReadyFired) {
+                        setLobbyStatus('⚠️ 無法連接雲端對戰伺服器，請檢查網絡連線');
+                    }
+                    return;
+                }
+
+                mqttClients[idx] = client;
+
+                client.on('connect', () => {
+                    updateRelayNodesBadge();
+                    subscribeTopicsForClient(client, roomCode, isHost, () => {
+                        if (!firstReadyFired) {
+                            firstReadyFired = true;
+                            if (typeof onFirstReady === 'function') onFirstReady();
+                        }
+                        if (typeof onEachBrokerReady === 'function') onEachBrokerReady(client);
+                    });
+                });
+
+                client.on('reconnect', () => updateRelayNodesBadge());
+                client.on('close', () => updateRelayNodesBadge());
+
+                client.on('error', () => {
+                    failedCount++;
+                    updateRelayNodesBadge();
+                    if (failedCount >= WSS_BROKERS.length && !firstReadyFired && getConnectedBrokerCount() === 0) {
+                        setLobbyStatus('⚠️ 無法連接雲端對戰伺服器，請檢查網絡連線');
+                    }
+                });
+
+                client.on('message', (topic, payloadBuf) => {
+                    try {
+                        const msg = JSON.parse(payloadBuf.toString());
+                        if (msg._mid && isDuplicatePacket(msg._mid)) return;
+                        if (isHost) {
+                            handleHostReceiveMessage(msg);
+                        } else {
+                            handleGuestReceiveMessage(msg);
+                        }
+                    } catch (e) {}
+                });
+            });
+        }
+
+        // Reconnect & sync automatically when switching back from WhatsApp on mobile
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && netMode !== 'SOLO' && currentRoomCode) {
+                mqttClients.forEach((client, idx) => {
+                    if (client && !client.connected) {
+                        try { client.reconnect(); } catch (e) {}
+                    } else if (client && client.connected) {
+                        subscribeTopicsForClient(client, currentRoomCode, netMode === 'HOST');
+                    }
+                });
+                if (netMode === 'HOST') {
+                    broadcastLobbyState();
+                    if (gamePhase !== 'IDLE') broadcastGameState();
+                } else if (netMode === 'GUEST') {
+                    sendToHost({
+                        type: 'JOIN_REQUEST',
+                        clientId: myClientId,
+                        name: getPlayerNickname(),
+                        peerId: peer ? peer.id : null
+                    });
+                }
+            }
+        });
+
+        function initOptionalVoicePeer(customId = null) {
+            if (typeof Peer === 'undefined') return;
+            try {
+                peer = customId ? new Peer(customId, { config: PEER_ICE_CONFIG }) : new Peer({ config: PEER_ICE_CONFIG });
+                peer.on('open', (id) => {
+                    attachIncomingCallListener();
+                    if (netMode === 'HOST' && roomSeats[0]) {
+                        roomSeats[0].peerId = id;
+                        broadcastLobbyState();
+                    } else if (netMode === 'GUEST' && getConnectedBrokerCount() > 0) {
+                        sendToHost({ type: 'UPDATE_PEER_ID', clientId: myClientId, peerId: id });
+                    }
+                });
+                peer.on('error', () => {});
+            } catch (e) {}
+        }
+
+        function publishRelay(topic, payloadObj) {
+            const stamped = {
+                ...payloadObj,
+                _mid: `${myClientId}_${++msgCounter}_${Date.now().toString(36)}`
+            };
+            const raw = JSON.stringify(stamped);
+            mqttClients.forEach(client => {
+                if (client && client.connected) {
+                    try {
+                        client.publish(topic, raw, { qos: 1 });
+                    } catch (e) {}
+                }
+            });
+        }
+
+        function sendToHost(payloadObj) {
+            if (!currentRoomCode) return;
+            publishRelay(`hkmj/v1/${currentRoomCode}/host`, {
+                ...payloadObj,
+                clientId: myClientId
+            });
+        }
+
+        /* ==========================================================================
+           3B. VOICE MIC CHAT (WebRTC Audio) & CANTONESE QUICK CHAT BUBBLES
+           ========================================================================== */
+        let localAudioStream = null;
+        let isMicOn = false;
+        let activeMediaCalls = {};
+        let bubbleTimers = {};
+
+        function attachIncomingCallListener() {
+            if (!peer) return;
+            peer.on('call', (call) => {
+                try {
+                    call.answer(localAudioStream || undefined);
+                    call.on('stream', (remoteStream) => {
+                        playRemoteAudioStream(call.peer, remoteStream);
+                    });
+                    call.on('close', () => removeRemoteAudioStream(call.peer));
+                    activeMediaCalls[call.peer] = call;
+                } catch (e) {}
+            });
+        }
+
+        function playRemoteAudioStream(remotePeerId, stream) {
+            let audioEl = document.getElementById(`remote-audio-${remotePeerId}`);
+            if (!audioEl) {
+                audioEl = document.createElement('audio');
+                audioEl.id = `remote-audio-${remotePeerId}`;
+                audioEl.autoplay = true;
+                audioEl.playsInline = true;
+                document.body.appendChild(audioEl);
+            }
+            audioEl.srcObject = stream;
+        }
+
+        function removeRemoteAudioStream(remotePeerId) {
+            const audioEl = document.getElementById(`remote-audio-${remotePeerId}`);
+            if (audioEl) audioEl.remove();
+            delete activeMediaCalls[remotePeerId];
+        }
+
+        async function toggleMicChat() {
+            if (netMode === 'SOLO') {
+                showSeatBubble(mySeat, '單機模式可撳底部「💬 吹水」同電腦對話，Online 開房先可以開咪通話！', false);
+                return;
+            }
+            if (isMicOn) {
+                stopMicChat();
+                showSeatBubble(mySeat, '🔇 已關閉麥克風', false);
+                return;
+            }
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showSeatBubble(mySeat, '⚠️ 瀏覽器不支援麥克風通話', false);
+                return;
+            }
+            try {
+                localAudioStream = await navigator.mediaDevices.getUserMedia({
+                    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+                });
+                isMicOn = true;
+                updateMicButtonUI();
+                showSeatBubble(mySeat, '🎤 已開咪，朋友聽到你講野！', false);
+
+                if (peer) {
+                    roomSeats.forEach((s, idx) => {
+                        if (idx !== mySeat && s.peerId && !activeMediaCalls[s.peerId]) {
+                            const call = peer.call(s.peerId, localAudioStream);
+                            if (call) {
+                                call.on('stream', (rs) => playRemoteAudioStream(s.peerId, rs));
+                                activeMediaCalls[s.peerId] = call;
+                            }
+                        }
+                    });
+                }
+            } catch (err) {
+                showSeatBubble(mySeat, '⚠️ 無法存取麥克風，請允許瀏覽器咪高峰權限', false);
+            }
+        }
+
+        function stopMicChat() {
+            isMicOn = false;
+            if (localAudioStream) {
+                localAudioStream.getTracks().forEach(t => t.stop());
+                localAudioStream = null;
+            }
+            Object.keys(activeMediaCalls).forEach(pid => {
+                try { activeMediaCalls[pid].close(); } catch (e) {}
+                removeRemoteAudioStream(pid);
+            });
+            activeMediaCalls = {};
+            updateMicButtonUI();
+        }
+
+        function updateMicButtonUI() {
+            const btn = document.getElementById('mic-btn');
+            if (!btn) return;
+            if (isMicOn) {
+                btn.className = "bg-red-600 hover:bg-red-500 text-white font-black px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg text-[11px] sm:text-xs md:text-sm border border-amber-300 flex items-center whitespace-nowrap animate-pulse";
+                btn.innerHTML = `🎙️<span class="hidden lg:inline ml-1">講緊野</span>`;
+            } else {
+                btn.className = "bg-emerald-800 hover:bg-emerald-700 text-white font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg text-[11px] sm:text-xs md:text-sm border border-emerald-600 flex items-center whitespace-nowrap";
+                btn.innerHTML = `🎤<span class="hidden lg:inline ml-1">開咪</span>`;
+            }
+        }
+
+        function toggleChatDrawer() {
+            const drawer = document.getElementById('chat-drawer');
+            if (!drawer) return;
+            drawer.classList.toggle('hidden');
+            if (!drawer.classList.contains('hidden')) {
+                const input = document.getElementById('custom-chat-input');
+                if (input) input.focus();
+            }
+        }
+
+        function sendChatPhrase(text) {
+            document.getElementById('chat-drawer').classList.add('hidden');
+            dispatchChatMessage(text);
+        }
+
+        function sendCustomChat() {
+            const input = document.getElementById('custom-chat-input');
+            if (!input) return;
+            const text = input.value.trim();
+            if (!text) return;
+            input.value = '';
+            document.getElementById('chat-drawer').classList.add('hidden');
+            dispatchChatMessage(text);
+        }
+
+        function dispatchChatMessage(text) {
+            if (netMode === 'GUEST') {
+                sendToHost({ type: 'CHAT_MSG', text });
+                return;
+            }
+            broadcastAndShowChat(mySeat, text);
+
+            if (netMode === 'SOLO') {
+                const aiReplies = [
+                    '唔好意思，呢鋪我要贏！',
+                    '慢慢諗，我等得起！',
+                    '嘩，你手牌好似好靚喎！',
+                    '睇住我自摸呀！'
+                ];
+                const randomAiSeat = 1 + Math.floor(Math.random() * 3);
+                const reply = aiReplies[Math.floor(Math.random() * aiReplies.length)];
+                setTimeout(() => {
+                    showSeatBubble(randomAiSeat, reply, true);
+                }, 1400);
+            }
+        }
+
+        function broadcastAndShowChat(senderSeat, text) {
+            showSeatBubble(senderSeat, text, true);
+            if (netMode === 'HOST' && currentRoomCode) {
+                publishRelay(`hkmj/v1/${currentRoomCode}/chat`, {
+                    type: 'CHAT_BROADCAST',
+                    seat: senderSeat,
+                    text
+                });
+            }
+        }
+
+        function showSeatBubble(canonicalSeat, text, speakOut = true) {
+            const uiSlot = (canonicalSeat - mySeat + 4) % 4;
+            const bubbleEl = document.getElementById(`bubble-${uiSlot}`);
+            if (bubbleEl) {
+                bubbleEl.innerText = text;
+                bubbleEl.classList.remove('hidden');
+                if (bubbleTimers[uiSlot]) clearTimeout(bubbleTimers[uiSlot]);
+                bubbleTimers[uiSlot] = setTimeout(() => {
+                    bubbleEl.classList.add('hidden');
+                }, 4000);
+            }
+            if (speakOut) {
+                const seatPitches = [1.0, 1.15, 0.92, 1.22];
+                speakCantonese(text, seatPitches[canonicalSeat] || 1.05);
+            }
+        }
+
+        function createOnlineRoom() {
+            cleanupPeer();
+            const nick = getPlayerNickname();
+            currentRoomCode = String(Math.floor(1000 + Math.random() * 9000));
+            setLobbyStatus('正在建立多節點雲端房間...');
+
+            connectMultiBrokerWss(currentRoomCode, true, () => {
+                netMode = 'HOST';
+                mySeat = 0;
+
+                roomSeats = [
+                    { name: nick, isAI: false, clientId: myClientId, peerId: null, connected: true },
+                    { name: '空位 (自動補AI)', isAI: true, clientId: null, peerId: null, connected: false },
+                    { name: '空位 (自動補AI)', isAI: true, clientId: null, peerId: null, connected: false },
+                    { name: '空位 (自動補AI)', isAI: true, clientId: null, peerId: null, connected: false }
+                ];
+
+                initOptionalVoicePeer(`hkmj-voice-${currentRoomCode}-0`);
+
+                document.getElementById('lobby-step-select').classList.add('hidden');
+                document.getElementById('lobby-step-room').classList.remove('hidden');
+                document.getElementById('host-room-controls').classList.remove('hidden');
+                document.getElementById('guest-room-waiting').classList.add('hidden');
+                document.getElementById('display-room-code').innerText = currentRoomCode;
+                document.getElementById('room-status-badge').innerText = `房號 ${currentRoomCode}`;
+                setLobbyStatus('✅ 房間已建立！支援最多 4 位真人同枱對戰');
+                renderRoomSeatsUI();
+                broadcastLobbyState();
+
+                hostHeartbeatTimer = setInterval(() => {
+                    if (netMode === 'HOST' && currentRoomCode) {
+                        broadcastLobbyState();
+                    }
+                }, 3000);
+            });
+        }
+
+        function joinOnlineRoom() {
+            const codeInput = document.getElementById('join-room-code-input');
+            const code = extractFourDigitRoom(codeInput ? codeInput.value : '');
+            if (!/^\d{4}$/.test(code)) {
+                setLobbyStatus('⚠️ 請輸入正確嘅 4 位數字房號');
+                return;
+            }
+            if (codeInput) codeInput.value = code;
+
+            cleanupPeer();
+            const nick = getPlayerNickname();
+            currentRoomCode = code;
+            setLobbyStatus(`正在搜尋並連接房間 ${code}...`);
+
+            let joinedConfirmed = false;
+
+            const sendJoinPacket = () => {
+                sendToHost({
+                    type: 'JOIN_REQUEST',
+                    clientId: myClientId,
+                    name: nick,
+                    peerId: peer ? peer.id : null
+                });
+            };
+
+            connectMultiBrokerWss(
+                code,
+                false,
+                () => {
+                    netMode = 'GUEST';
+                    initOptionalVoicePeer();
+                    sendJoinPacket();
+
+                    joinRetryTimer = setInterval(() => {
+                        if (!joinedConfirmed) sendJoinPacket();
+                    }, 1200);
+
+                    joinTimeoutTimer = setTimeout(() => {
+                        if (!joinedConfirmed) {
+                            setLobbyStatus(`⚠️ 找不到房號 ${code}（請確認房主已建立房間且未離開）`);
+                            cleanupPeer();
+                            netMode = 'SOLO';
+                        }
+                    }, 10000);
+                },
+                () => {
+                    if (!joinedConfirmed) sendJoinPacket();
+                }
+            );
+
+            // Hook confirmation flag onto handleGuestReceiveMessage
+            window._onGuestJoinResolved = () => {
+                joinedConfirmed = true;
+                if (joinRetryTimer) { clearInterval(joinRetryTimer); joinRetryTimer = null; }
+                if (joinTimeoutTimer) { clearTimeout(joinTimeoutTimer); joinTimeoutTimer = null; }
+            };
+        }
+
+        function handleHostReceiveMessage(msg) {
+            if (!msg || typeof msg !== 'object') return;
+
+            if (msg.type === 'JOIN_REQUEST' && msg.clientId) {
+                let seatIdx = roomSeats.findIndex(s => s.clientId === msg.clientId);
+                if (seatIdx === -1) {
+                    seatIdx = roomSeats.findIndex((s, idx) => idx > 0 && s.isAI);
+                }
+                if (seatIdx === -1) {
+                    publishRelay(`hkmj/v1/${currentRoomCode}/client/${msg.clientId}`, { type: 'ROOM_FULL' });
+                    return;
+                }
+
+                roomSeats[seatIdx] = {
+                    name: msg.name || `玩家${seatIdx + 1}`,
+                    isAI: false,
+                    clientId: msg.clientId,
+                    peerId: msg.peerId || null,
+                    connected: true
+                };
+
+                publishRelay(`hkmj/v1/${currentRoomCode}/client/${msg.clientId}`, {
+                    type: 'JOIN_ACCEPTED',
+                    seat: seatIdx,
+                    roomCode: currentRoomCode,
+                    seats: roomSeats
+                });
+                broadcastLobbyState();
+                renderRoomSeatsUI();
+
+                // Hot-Join: if game already started, guest takes over that AI seat seamlessly
+                if (gamePhase !== 'IDLE') {
+                    players[seatIdx].isAI = false;
+                    players[seatIdx].name = roomSeats[seatIdx].name;
+                    updateUI();
+                    broadcastGameState();
+                }
+                return;
+            }
+
+            if (msg.type === 'CLIENT_DISCONNECT' && msg.clientId) {
+                handleGuestDisconnectByClientId(msg.clientId);
+                return;
+            }
+
+            const senderSeat = roomSeats.findIndex(s => s.clientId === msg.clientId);
+            if (senderSeat <= 0) return;
+
+            if (msg.type === 'UPDATE_PEER_ID' && msg.peerId) {
+                roomSeats[senderSeat].peerId = msg.peerId;
+                broadcastLobbyState();
+            } else if (msg.type === 'PLAYER_DISCARD') {
+                performDiscardForSeat(senderSeat, msg.tileIndex);
+            } else if (msg.type === 'PLAYER_ACTION') {
+                performActionForSeat(senderSeat, msg.action, msg.payload);
+            } else if (msg.type === 'CHAT_MSG' && msg.text) {
+                broadcastAndShowChat(senderSeat, String(msg.text).slice(0, 30));
+            }
+        }
+
+        function handleGuestDisconnectByClientId(clientId) {
+            const seatIdx = roomSeats.findIndex((s, idx) => idx > 0 && s.clientId === clientId);
+            if (seatIdx === -1) return;
+
+            const oldName = roomSeats[seatIdx].name;
+            roomSeats[seatIdx] = {
+                name: '空位 (自動補AI)',
+                isAI: true,
+                clientId: null,
+                peerId: null,
+                connected: false
+            };
+
+            if (gamePhase !== 'IDLE') {
+                players[seatIdx].isAI = true;
+                players[seatIdx].name = `${oldName}(AI代打)`;
+                updateUI();
+                broadcastGameState({ type: 'INFO', phrase: '' });
+                if (gamePhase === 'DISCARD' && turnIndex === seatIdx) {
+                    setTimeout(() => aiProcessTurn(players[seatIdx].hand.length % 3 === 2 ? players[seatIdx].hand[players[seatIdx].hand.length - 1] : null), 500);
+                } else if (gamePhase === 'INTERRUPT') {
+                    resolveMultiplayerInterrupts();
+                }
+            } else {
+                broadcastLobbyState();
+                renderRoomSeatsUI();
+            }
+        }
+
+        function broadcastLobbyState() {
+            if (netMode !== 'HOST' || !currentRoomCode) return;
+            publishRelay(`hkmj/v1/${currentRoomCode}/lobby`, {
+                type: 'LOBBY_UPDATE',
+                seats: roomSeats
+            });
+        }
+
+        function handleGuestReceiveMessage(msg) {
+            if (!msg || typeof msg !== 'object') return;
+
+            if (msg.type === 'ROOM_FULL') {
+                if (typeof window._onGuestJoinResolved === 'function') window._onGuestJoinResolved();
+                setLobbyStatus('⚠️ 房間已滿 (4/4 人)');
+                cleanupPeer();
+                netMode = 'SOLO';
+                return;
+            }
+
+            if (msg.type === 'JOIN_ACCEPTED') {
+                if (typeof window._onGuestJoinResolved === 'function') window._onGuestJoinResolved();
+                mySeat = msg.seat;
+                roomSeats = msg.seats;
+                document.getElementById('lobby-step-select').classList.add('hidden');
+                document.getElementById('lobby-step-room').classList.remove('hidden');
+                document.getElementById('host-room-controls').classList.add('hidden');
+                document.getElementById('guest-room-waiting').classList.remove('hidden');
+                document.getElementById('display-room-code').innerText = msg.roomCode;
+                document.getElementById('room-status-badge').innerText = `房號 ${msg.roomCode}`;
+                setLobbyStatus('✅ 成功加入房間！');
+                renderRoomSeatsUI();
+                return;
+            }
+
+            if (msg.type === 'LOBBY_UPDATE') {
+                roomSeats = msg.seats;
+                renderRoomSeatsUI();
+                return;
+            }
+
+            if (msg.type === 'GAME_STATE' && msg.targetSeat === mySeat) {
+                closeLobbyModal();
+                applySyncedStateOnGuest(msg.state);
+            } else if (msg.type === 'CHAT_BROADCAST') {
+                showSeatBubble(msg.seat, msg.text, true);
+            }
+        }
+
+        function renderRoomSeatsUI() {
+            const list = document.getElementById('room-seats-list');
+            if (!list) return;
+            list.innerHTML = '';
+            const seatWinds = ['東位 (房主)', '南位 (下家)', '西位 (對家)', '北位 (上家)'];
+
+            roomSeats.forEach((s, idx) => {
+                const isMe = idx === mySeat;
+                const card = document.createElement('div');
+                card.className = `p-2 rounded-xl border ${s.isAI ? 'bg-emerald-950/50 border-emerald-800/60 text-emerald-300' : 'bg-emerald-800/80 border-amber-400 text-white'}`;
+                card.innerHTML = `
+                    <div class="text-[10px] font-bold text-amber-300">${seatWinds[idx]} ${isMe ? '(你)' : ''}</div>
+                    <div class="font-black text-xs sm:text-sm truncate mt-0.5">${s.isAI ? '🤖 電腦 AI' : '👤 ' + s.name}</div>
+                `;
+                list.appendChild(card);
+            });
+        }
+
+        function copyInviteLink() {
+            const baseUrl = window.location.origin + window.location.pathname;
+            const inviteUrl = `${baseUrl}?room=${currentRoomCode}`;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(inviteUrl).then(() => {
+                    document.getElementById('copy-feedback').innerText = '✅ 已複製邀請連結！可直接貼去 WhatsApp 畀朋友';
+                }).catch(() => {
+                    document.getElementById('copy-feedback').innerText = `房號：${currentRoomCode}`;
+                });
+            } else {
+                document.getElementById('copy-feedback').innerText = `房號：${currentRoomCode}`;
+            }
+        }
+
+        function leaveOnlineRoom() {
+            if (netMode === 'GUEST' && currentRoomCode) {
+                sendToHost({ type: 'CLIENT_DISCONNECT', clientId: myClientId });
+            }
+            cleanupPeer();
+            netMode = 'SOLO';
+            mySeat = 0;
+            currentRoomCode = '';
+            document.getElementById('lobby-step-room').classList.add('hidden');
+            document.getElementById('lobby-step-select').classList.remove('hidden');
+            document.getElementById('room-status-badge').innerText = '大廳/開房';
+            setLobbyStatus('');
+        }
+
+        function hostStartMultiplayerGame() {
+            if (netMode !== 'HOST') return;
+            const aiLabels = ['東家 (AI)', '南家 (AI)', '西家 (AI)', '北家 (AI)'];
+            roomSeats.forEach((s, idx) => {
+                players[idx].isAI = s.isAI;
+                players[idx].name = s.isAI ? aiLabels[idx] : s.name;
+            });
+            closeLobbyModal();
+            startNewGame();
+        }
+
+        function handleRestartClick() {
+            if (netMode === 'GUEST') {
+                openLobbyModal();
+                return;
+            }
+            startNewGame();
+        }
+
+        function buildSanitizedStateForSeat(targetSeat, eventObj = null) {
+            const sanitizedPlayers = players.map((p, idx) => ({
+                name: p.name,
+                isAI: p.isAI,
+                hand: (idx === targetSeat || gamePhase === 'GAME_OVER') ? [...p.hand] : Array(p.hand.length).fill('BACK'),
+                melds: JSON.parse(JSON.stringify(p.melds)),
+                river: [...p.river],
+                score: p.score,
+                wind: p.wind
+            }));
+
+            let seatPrompt = null;
+            if (gamePhase === 'INTERRUPT' && pendingInterrupts) {
+                const found = pendingInterrupts.find(o => o.playerIdx === targetSeat);
+                if (found && !found.resolved) {
+                    seatPrompt = {
+                        canHu: found.canHu,
+                        canKan: found.canKan,
+                        canPong: found.canPong,
+                        canChow: found.canChow,
+                        chowCombos: found.chowCombos,
+                        isSelfDraw: false,
+                        deadline: currentInterruptDeadline
+                    };
+                }
+            } else if (gamePhase === 'DISCARD' && turnIndex === targetSeat && players[targetSeat].hand.length % 3 === 2) {
+                const evalRes = evaluateHand(players[targetSeat].hand, players[targetSeat].melds, roundWind, players[targetSeat].wind, true);
+                const canHu = evalRes.canWin && evalRes.fan >= minFanRule;
+                const selfKans = getSelfKanOptions(players[targetSeat]);
+                if (canHu || selfKans.length > 0) {
+                    seatPrompt = {
+                        canHu,
+                        canKan: selfKans.length > 0,
+                        canPong: false,
+                        canChow: false,
+                        selfKanOptions: selfKans,
+                        isSelfDraw: true,
+                        deadline: null
+                    };
+                }
+            }
+
+            return {
+                minFanRule,
+                wallCount: wall.length,
+                players: sanitizedPlayers,
+                turnIndex,
+                roundWind,
+                roundNumber,
+                dealerIndex,
+                lastDiscardedTile,
+                lastDiscarder,
+                gamePhase,
+                seatPrompt,
+                settlement: gamePhase === 'GAME_OVER' ? lastSettlementData : null,
+                event: eventObj
+            };
+        }
+
+        function broadcastGameState(eventObj = null) {
+            if (netMode !== 'HOST' || !currentRoomCode) return;
+            roomSeats.forEach((s, seatIdx) => {
+                if (seatIdx > 0 && !s.isAI && s.clientId) {
+                    publishRelay(`hkmj/v1/${currentRoomCode}/seat/${seatIdx}`, {
+                        type: 'GAME_STATE',
+                        targetSeat: seatIdx,
+                        state: buildSanitizedStateForSeat(seatIdx, eventObj)
+                    });
+                }
+            });
+        }
+
+        let guestWallCount = 84;
+        let guestRemotePrompt = null;
+
+        function applySyncedStateOnGuest(state) {
+            minFanRule = state.minFanRule;
+            document.getElementById('min-fan-btn').innerText = minFanRule === 3 ? "3番起糊" : "0番試玩";
+            guestWallCount = state.wallCount;
+            players = state.players;
+            turnIndex = state.turnIndex;
+            roundWind = state.roundWind;
+            roundNumber = state.roundNumber;
+            dealerIndex = state.dealerIndex;
+            lastDiscardedTile = state.lastDiscardedTile;
+            lastDiscarder = state.lastDiscarder;
+            gamePhase = state.gamePhase;
+            guestRemotePrompt = state.seatPrompt;
+
+            if (state.event && state.event.id && state.event.id !== lastBroadcastEventId) {
+                lastBroadcastEventId = state.event.id;
+                playTileSound();
+                if (state.event.phrase) {
+                    speakCantonese(state.event.phrase, state.event.pitch || 1.05);
+                }
+            }
+
+            if (guestRemotePrompt && gamePhase !== 'GAME_OVER') {
+                pendingSelfKanOptions = guestRemotePrompt.selfKanOptions || [];
+                showInterruptActionBar(guestRemotePrompt);
+            } else {
+                hideActionBar();
+            }
+
+            if (gamePhase === 'GAME_OVER' && state.settlement) {
+                renderSettlementModalFromData(state.settlement);
+            } else {
+                document.getElementById('settlement-modal').classList.add('hidden');
+            }
+
+            updateUI();
+        }
+
+        /* ==========================================================================
+           4. CORE MAHJONG GAME STATE & ENGINE (Canonical Seats 0..3)
+           ========================================================================== */
+        let minFanRule = 3;
+        let wall = [];
+        let players = [
+            { name: "南家 (你)", isAI: false, hand: [], melds: [], river: [], score: 25000, wind: 1 },
+            { name: "東家 (AI)", isAI: true, hand: [], melds: [], river: [], score: 25000, wind: 0 },
+            { name: "北家 (AI)", isAI: true, hand: [], melds: [], river: [], score: 25000, wind: 3 },
+            { name: "西家 (AI)", isAI: true, hand: [], melds: [], river: [], score: 25000, wind: 2 }
+        ];
+
+        let turnIndex = 0;
+        let roundWind = 0;
+        let roundNumber = 1;
+        let dealerIndex = 1;
+        let lastDiscardedTile = null;
+        let lastDiscarder = null;
+        let selectedTileIndex = null;
+        let pendingInterrupts = null;
+        let currentInterruptDeadline = null;
+        let pendingSelfKanOptions = [];
+        let isAfterKan = false;
+        let gamePhase = "IDLE";
+        let eventSeq = 1;
+
+        function nextEvent(phrase = '', seatIdx = 0) {
+            const seatPitches = [1.0, 1.15, 0.92, 1.22];
+            return { id: ++eventSeq, phrase, pitch: seatPitches[seatIdx] || 1.05 };
+        }
+
+        function toggleMinFanRule() {
+            if (netMode === 'GUEST') return;
+            minFanRule = minFanRule === 3 ? 0 : 3;
+            document.getElementById('min-fan-btn').innerText = minFanRule === 3 ? "3番起糊" : "0番試玩";
+            updateUI();
+            broadcastGameState();
+        }
+
+        function createDeck() {
+            const types = ['m', 'p', 's'];
+            let deck = [];
+            types.forEach(t => {
+                for (let i = 1; i <= 9; i++) {
+                    for (let c = 0; c < 4; c++) deck.push(`${i}${t}`);
+                }
+            });
+            for (let i = 1; i <= 7; i++) {
+                for (let c = 0; c < 4; c++) deck.push(`${i}z`);
+            }
+            for (let i = deck.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [deck[i], deck[j]] = [deck[j], deck[i]];
+            }
+            return deck;
+        }
+
+        function sortHand(hand) {
+            const order = { 'm': 1, 'p': 2, 's': 3, 'z': 4 };
+            return hand.sort((a, b) => {
+                if (a === 'BACK' || b === 'BACK') return 0;
+                const typeA = a.slice(-1), typeB = b.slice(-1);
+                if (order[typeA] !== order[typeB]) return order[typeA] - order[typeB];
+                return parseInt(a) - parseInt(b);
+            });
+        }
+
+        function startNewGame() {
+            if (netMode === 'GUEST') return;
+            clearInterruptTimers();
+
+            wall = createDeck();
+            players.forEach((p, idx) => {
+                p.hand = [];
+                p.melds = [];
+                p.river = [];
+                p.wind = (idx - dealerIndex + 4) % 4;
+            });
+
+            for (let i = 0; i < 13; i++) {
+                players.forEach(p => p.hand.push(wall.pop()));
+            }
+            players.forEach(p => sortHand(p.hand));
+
+            turnIndex = dealerIndex;
+            gamePhase = "DISCARD";
+            lastDiscardedTile = null;
+            lastDiscarder = null;
+            selectedTileIndex = null;
+            pendingInterrupts = null;
+            currentInterruptDeadline = null;
+            isAfterKan = false;
+            pendingSelfKanOptions = [];
+            lastSettlementData = null;
+
+            document.getElementById('settlement-modal').classList.add('hidden');
+            document.getElementById('chow-modal').classList.add('hidden');
+            hideActionBar();
+
+            updateUI();
+            broadcastGameState();
+            drawTileForCurrentPlayer();
+        }
+
+        function drawTileForCurrentPlayer() {
+            if (wall.length === 0) {
+                handleDrawGame();
+                return;
+            }
+
+            const activePlayer = players[turnIndex];
+            const drawnTile = wall.pop();
+            activePlayer.hand.push(drawnTile);
+
+            updateUI();
+            playTileSound();
+            broadcastGameState(nextEvent('', turnIndex));
+
+            if (!activePlayer.isAI) {
+                if (turnIndex === mySeat) {
+                    checkSelfWinOrKan(drawnTile);
+                }
+            } else {
+                setTimeout(() => aiProcessTurn(drawnTile), 750);
+            }
+        }
+
+        function getSelfKanOptions(player) {
+            if (wall.length === 0) return [];
+            const options = [];
+            const counts = {};
+            player.hand.forEach(t => counts[t] = (counts[t] || 0) + 1);
+
+            for (const [tile, count] of Object.entries(counts)) {
+                if (count === 4) {
+                    options.push({ kind: 'CONCEALED', tile });
+                }
+            }
+
+            player.melds.forEach(m => {
+                if (m.type === 'PONG' && player.hand.includes(m.tiles[0])) {
+                    options.push({ kind: 'ADDED', tile: m.tiles[0] });
+                }
+            });
+
+            return options;
+        }
+
+        function checkSelfWinOrKan(drawnTile) {
+            const me = players[mySeat];
+            const evalResult = evaluateHand(me.hand, me.melds, roundWind, me.wind, true);
+            const canHu = evalResult.canWin && evalResult.fan >= minFanRule;
+            pendingSelfKanOptions = getSelfKanOptions(me);
+            const canKan = pendingSelfKanOptions.length > 0;
+
+            if (canHu || canKan) {
+                showInterruptActionBar({ canHu, canKan, canPong: false, canChow: false, isSelfDraw: true, deadline: null });
+            }
+        }
+
+        function humanDiscardTile(index) {
+            if (turnIndex !== mySeat || gamePhase !== "DISCARD") return;
+            if (players[mySeat].hand.length % 3 !== 2) return;
+
+            selectedTileIndex = null;
+            hideActionBar();
+
+            if (netMode === 'GUEST') {
+                if (hostConn && hostConn.open) {
+                    hostConn.send({ type: 'PLAYER_DISCARD', tileIndex: index });
+                }
+                return;
+            }
+
+            performDiscardForSeat(mySeat, index);
+        }
+
+        function performDiscardForSeat(seatIdx, index) {
+            if (turnIndex !== seatIdx || gamePhase !== "DISCARD") return;
+            const p = players[seatIdx];
+            if (p.hand.length % 3 !== 2 || index < 0 || index >= p.hand.length) return;
+
+            const tile = p.hand.splice(index, 1)[0];
+            sortHand(p.hand);
+            p.river.push(tile);
+            lastDiscardedTile = tile;
+            lastDiscarder = seatIdx;
+            isAfterKan = false;
+            pendingSelfKanOptions = [];
+
+            playTileSound();
+            speakDiscardedTile(tile, seatIdx);
+
+            updateUI();
+            processDiscardInterrupts(tile, seatIdx);
+        }
+
+        function chooseAIDiscardIndex(hand) {
+            let bestIdx = hand.length - 1;
+            let lowestScore = Infinity;
+
+            for (let i = 0; i < hand.length; i++) {
+                const tile = hand[i];
+                const type = tile.slice(-1);
+                const num = parseInt(tile);
+                const sameCount = hand.filter(t => t === tile).length;
+
+                let usefulness = 0;
+                if (sameCount >= 3) usefulness += 30;
+                else if (sameCount === 2) usefulness += 14;
+
+                if (type !== 'z') {
+                    const hasMinus1 = hand.includes(`${num - 1}${type}`);
+                    const hasPlus1 = hand.includes(`${num + 1}${type}`);
+                    const hasMinus2 = hand.includes(`${num - 2}${type}`);
+                    const hasPlus2 = hand.includes(`${num + 2}${type}`);
+
+                    if (hasMinus1 && hasPlus1) usefulness += 26;
+                    if (hasMinus1 || hasPlus1) usefulness += 11;
+                    if (hasMinus2 || hasPlus2) usefulness += 5;
+                    if (num === 1 || num === 9) usefulness -= 2;
+                } else {
+                    if (sameCount === 1) usefulness -= 6;
+                }
+
+                if (usefulness < lowestScore) {
+                    lowestScore = usefulness;
+                    bestIdx = i;
+                }
+            }
+            return bestIdx;
+        }
+
+        function aiProcessTurn(drawnTile) {
+            if (gamePhase === "GAME_OVER") return;
+            const ai = players[turnIndex];
+
+            if (drawnTile !== null) {
+                const evalResult = evaluateHand(ai.hand, ai.melds, roundWind, ai.wind, true);
+                if (evalResult.canWin && evalResult.fan >= minFanRule) {
+                    triggerWin(turnIndex, true, "自摸！");
+                    return;
+                }
+
+                const aiKanOptions = getSelfKanOptions(ai);
+                if (aiKanOptions.length > 0) {
+                    executeSelfKan(turnIndex, aiKanOptions[0]);
+                    return;
+                }
+            }
+
+            const discardIndex = chooseAIDiscardIndex(ai.hand);
+            const discarded = ai.hand.splice(discardIndex, 1)[0];
+            sortHand(ai.hand);
+            ai.river.push(discarded);
+            lastDiscardedTile = discarded;
+            lastDiscarder = turnIndex;
+            isAfterKan = false;
+
+            playTileSound();
+            speakDiscardedTile(discarded, turnIndex);
+            updateUI();
+
+            processDiscardInterrupts(discarded, turnIndex);
+        }
+
+        /* ==========================================================================
+           5. 4-PLAYER PRIORITY INTERRUPT ARBITRATION + 15s AUTO-PASS TIMER
+           ========================================================================== */
+        function clearInterruptTimers() {
+            if (interruptCountdownInterval) {
+                clearInterval(interruptCountdownInterval);
+                interruptCountdownInterval = null;
+            }
+            if (interruptAutoPassTimeout) {
+                clearTimeout(interruptAutoPassTimeout);
+                interruptAutoPassTimeout = null;
+            }
+            const badge = document.getElementById('action-timer-badge');
+            if (badge) badge.classList.add('hidden');
+        }
+
+        function hideActionBar() {
+            clearInterruptTimers();
+            const bar = document.getElementById('action-bar');
+            if (bar) bar.classList.add('hidden');
+        }
+
+        function processDiscardInterrupts(tile, discarderIdx) {
+            clearInterruptTimers();
+            gamePhase = "INTERRUPT";
+            pendingInterrupts = [];
+
+            // Iterate counterclockwise from discarder (offset 1 = next player, 2 = opposite, 3 = prev)
+            for (let offset = 1; offset <= 3; offset++) {
+                const i = (discarderIdx + offset) % 4;
+                const p = players[i];
+
+                const testHand = [...p.hand, tile];
+                const evalRes = evaluateHand(testHand, p.melds, roundWind, p.wind, false);
+                const canHu = evalRes.canWin && evalRes.fan >= minFanRule;
+
+                const sameCount = p.hand.filter(t => t === tile).length;
+                const canPong = sameCount >= 2;
+                const canKan = sameCount === 3 && wall.length > 0;
+
+                const isNextPlayer = offset === 1;
+                const chowCombos = isNextPlayer ? getChowCombinations(p.hand, tile) : [];
+                const canChow = chowCombos.length > 0;
+
+                if (canHu || canPong || canKan || canChow) {
+                    const isAI = p.isAI;
+                    let aiChosenAction = null;
+                    let aiChosenPayload = null;
+                    if (isAI) {
+                        if (canHu) aiChosenAction = 'HU';
+                        else if (canKan) aiChosenAction = 'KAN';
+                        else if (canPong) aiChosenAction = 'PONG';
+                        else aiChosenAction = 'PASS';
+                    }
+                    pendingInterrupts.push({
+                        playerIdx: i,
+                        offset,
+                        canHu,
+                        canPong,
+                        canKan,
+                        canChow,
+                        chowCombos,
+                        evalRes,
+                        resolved: isAI,
+                        chosenAction: aiChosenAction,
+                        chosenPayload: aiChosenPayload
+                    });
+                }
+            }
+
+            const humanInterrupts = pendingInterrupts.filter(opt => !players[opt.playerIdx].isAI);
+            const hasOnlineHumans = humanInterrupts.some(opt => opt.playerIdx !== mySeat);
+
+            // Set 15-second anti-AFK timeout whenever online human players need to decide
+            currentInterruptDeadline = (humanInterrupts.length > 0 && hasOnlineHumans)
+                ? Date.now() + 15000
+                : null;
+
+            broadcastGameState(nextEvent(getTileName(tile), discarderIdx));
+
+            const hostInterrupt = pendingInterrupts.find(opt => opt.playerIdx === mySeat && !opt.resolved);
+            if (hostInterrupt) {
+                showInterruptActionBar({
+                    canHu: hostInterrupt.canHu,
+                    canKan: hostInterrupt.canKan,
+                    canPong: hostInterrupt.canPong,
+                    canChow: hostInterrupt.canChow,
+                    chowCombos: hostInterrupt.chowCombos,
+                    isSelfDraw: false,
+                    deadline: currentInterruptDeadline
+                });
+            }
+
+            if (humanInterrupts.length === 0) {
+                setTimeout(() => resolveMultiplayerInterrupts(), 650);
+            } else if (currentInterruptDeadline) {
+                interruptAutoPassTimeout = setTimeout(() => {
+                    if (gamePhase === 'INTERRUPT' && pendingInterrupts) {
+                        pendingInterrupts.forEach(o => {
+                            if (!o.resolved) {
+                                o.resolved = true;
+                                o.chosenAction = 'PASS';
+                            }
+                        });
+                        if (mySeat === 0) hideActionBar();
+                        resolveMultiplayerInterrupts();
+                    }
+                }, 15200);
+            }
+        }
+
+        function showInterruptActionBar(opt) {
+            const bar = document.getElementById('action-bar');
+            bar.classList.remove('hidden');
+
+            document.getElementById('btn-hu').style.display = opt.canHu ? 'inline-block' : 'none';
+            document.getElementById('btn-kan').style.display = opt.canKan ? 'inline-block' : 'none';
+            document.getElementById('btn-pong').style.display = opt.canPong ? 'inline-block' : 'none';
+            document.getElementById('btn-chow').style.display = opt.canChow ? 'inline-block' : 'none';
+            document.getElementById('btn-pass').style.display = 'inline-block';
+
+            const timerBadge = document.getElementById('action-timer-badge');
+            if (interruptCountdownInterval) {
+                clearInterval(interruptCountdownInterval);
+                interruptCountdownInterval = null;
+            }
+
+            if (opt.deadline && timerBadge) {
+                const updateTimerText = () => {
+                    const leftSec = Math.max(0, Math.ceil((opt.deadline - Date.now()) / 1000));
+                    timerBadge.innerText = `${leftSec}s`;
+                    timerBadge.classList.remove('hidden');
+                    if (leftSec <= 0) {
+                        clearInterval(interruptCountdownInterval);
+                        interruptCountdownInterval = null;
+                        hideActionBar();
+                    }
+                };
+                updateTimerText();
+                interruptCountdownInterval = setInterval(updateTimerText, 500);
+            } else if (timerBadge) {
+                timerBadge.classList.add('hidden');
+            }
+        }
+
+        function onActionClick(action) {
+            hideActionBar();
+            const isSelfTurn = (gamePhase === "DISCARD" && turnIndex === mySeat);
+
+            if (action === 'CHOW') {
+                const combos = netMode === 'GUEST'
+                    ? (guestRemotePrompt && guestRemotePrompt.chowCombos) || []
+                    : (pendingInterrupts && pendingInterrupts.find(o => o.playerIdx === mySeat)?.chowCombos) || [];
+                if (combos.length > 1) {
+                    showChowPicker(combos);
+                    return;
+                }
+                if (netMode === 'GUEST' && hostConn && hostConn.open) {
+                    guestRemotePrompt = null;
+                    hostConn.send({ type: 'PLAYER_ACTION', action: 'CHOW', payload: combos[0] });
+                } else {
+                    performActionForSeat(mySeat, 'CHOW', combos[0]);
+                }
+                return;
+            }
+
+            if (action === 'KAN' && isSelfTurn) {
+                if (pendingSelfKanOptions.length > 1) {
+                    showSelfKanPicker(pendingSelfKanOptions);
+                    return;
+                }
+                if (netMode === 'GUEST' && hostConn && hostConn.open) {
+                    guestRemotePrompt = null;
+                    hostConn.send({ type: 'PLAYER_ACTION', action: 'SELF_KAN', payload: pendingSelfKanOptions[0] });
+                } else {
+                    performActionForSeat(mySeat, 'SELF_KAN', pendingSelfKanOptions[0]);
+                }
+                return;
+            }
+
+            if (netMode === 'GUEST' && hostConn && hostConn.open) {
+                guestRemotePrompt = null;
+                hostConn.send({ type: 'PLAYER_ACTION', action, payload: null });
+            } else {
+                performActionForSeat(mySeat, action, null);
+            }
+        }
+
+        function performActionForSeat(seatIdx, action, payload) {
+            const isSelfTurn = (gamePhase === "DISCARD" && turnIndex === seatIdx);
+
+            if (isSelfTurn) {
+                if (action === 'HU') {
+                    speakCantonese("自摸！", 1.05);
+                    triggerWin(seatIdx, true, "自摸！");
+                    return;
+                }
+                if (action === 'SELF_KAN') {
+                    const kanOpt = payload || getSelfKanOptions(players[seatIdx])[0];
+                    if (kanOpt) executeSelfKan(seatIdx, kanOpt);
+                    return;
+                }
+                if (action === 'PASS') {
+                    pendingSelfKanOptions = [];
+                    return;
+                }
+                return;
+            }
+
+            if (gamePhase !== "INTERRUPT" || !pendingInterrupts) return;
+
+            const intr = pendingInterrupts.find(o => o.playerIdx === seatIdx);
+            if (!intr || intr.resolved) return;
+
+            intr.resolved = true;
+            intr.chosenAction = action;
+            intr.chosenPayload = payload;
+
+            // Check if any higher-priority player still hasn't decided
+            const hasUnresolvedHigherHu = pendingInterrupts.some(o =>
+                !o.resolved && o.canHu && (action !== 'HU' || o.offset < intr.offset)
+            );
+            const hasUnresolvedHigherPongKan = (action === 'CHOW') && pendingInterrupts.some(o =>
+                !o.resolved && (o.canPong || o.canKan)
+            );
+
+            if (hasUnresolvedHigherHu || hasUnresolvedHigherPongKan) {
+                broadcastGameState();
+                return;
+            }
+
+            resolveMultiplayerInterrupts();
+        }
+
+        function resolveMultiplayerInterrupts() {
+            clearInterruptTimers();
+            if (!pendingInterrupts) pendingInterrupts = [];
+
+            // Priority 1: HU (nearest counterclockwise offset wins)
+            const huWinner = pendingInterrupts
+                .filter(o => o.chosenAction === 'HU' && o.canHu)
+                .sort((a, b) => a.offset - b.offset)[0];
+            if (huWinner) {
+                pendingInterrupts = null;
+                currentInterruptDeadline = null;
+                if (huWinner.playerIdx === mySeat) speakCantonese("食糊！", 1.05);
+                triggerWin(huWinner.playerIdx, false, "食糊！");
+                return;
+            }
+
+            // Priority 2: KAN or PONG
+            const kongOrPong = pendingInterrupts.find(o =>
+                (o.chosenAction === 'KAN' && o.canKan) || (o.chosenAction === 'PONG' && o.canPong)
+            );
+            if (kongOrPong) {
+                const isKan = kongOrPong.chosenAction === 'KAN';
+                const tilesToUse = isKan
+                    ? [lastDiscardedTile, lastDiscardedTile, lastDiscardedTile]
+                    : [lastDiscardedTile, lastDiscardedTile];
+                const phrase = isKan ? "槓！" : "碰！";
+                if (kongOrPong.playerIdx === mySeat) speakCantonese(phrase, 1.05);
+                executeMeld(kongOrPong.playerIdx, kongOrPong.chosenAction, tilesToUse, phrase);
+                return;
+            }
+
+            // Priority 3: CHOW (next player only)
+            const chowClaim = pendingInterrupts.find(o => o.chosenAction === 'CHOW' && o.canChow);
+            if (chowClaim) {
+                const combo = chowClaim.chosenPayload || chowClaim.chowCombos[0];
+                if (combo) {
+                    if (chowClaim.playerIdx === mySeat) speakCantonese("上！", 1.05);
+                    executeMeld(chowClaim.playerIdx, 'CHOW', combo, "上！");
+                    return;
+                }
+            }
+
+            // Fallback: No claim -> next player draws
+            turnIndex = (lastDiscarder + 1) % 4;
+            gamePhase = "DISCARD";
+            pendingInterrupts = null;
+            currentInterruptDeadline = null;
+            updateUI();
+            broadcastGameState();
+            drawTileForCurrentPlayer();
+        }
+
+        function executeSelfKan(playerIdx, kanOption) {
+            const p = players[playerIdx];
+            speakCantonese("槓！");
+            playTileSound();
+
+            if (kanOption.kind === 'CONCEALED') {
+                for (let i = 0; i < 4; i++) {
+                    const idx = p.hand.indexOf(kanOption.tile);
+                    if (idx !== -1) p.hand.splice(idx, 1);
+                }
+                p.melds.push({
+                    type: 'KAN',
+                    concealed: true,
+                    tiles: [kanOption.tile, kanOption.tile, kanOption.tile, kanOption.tile]
+                });
+            } else if (kanOption.kind === 'ADDED') {
+                const idx = p.hand.indexOf(kanOption.tile);
+                if (idx !== -1) p.hand.splice(idx, 1);
+                const pongMeld = p.melds.find(m => m.type === 'PONG' && m.tiles[0] === kanOption.tile);
+                if (pongMeld) {
+                    pongMeld.type = 'KAN';
+                    pongMeld.tiles.push(kanOption.tile);
+                }
+            }
+
+            sortHand(p.hand);
+            turnIndex = playerIdx;
+            gamePhase = "DISCARD";
+            selectedTileIndex = null;
+            pendingSelfKanOptions = [];
+            isAfterKan = true;
+
+            updateUI();
+            broadcastGameState(nextEvent("槓！", playerIdx));
+            setTimeout(() => drawTileForCurrentPlayer(), 250);
+        }
+
+        function executeMeld(playerIdx, type, meldCards, voicePhrase = '') {
+            clearInterruptTimers();
+            const p = players[playerIdx];
+            players[lastDiscarder].river.pop();
+
+            meldCards.forEach(c => {
+                const idx = p.hand.indexOf(c);
+                if (idx !== -1) p.hand.splice(idx, 1);
+            });
+
+            p.melds.push({ type, tiles: sortHand([...meldCards, lastDiscardedTile]) });
+
+            turnIndex = playerIdx;
+            gamePhase = "DISCARD";
+            selectedTileIndex = null;
+            pendingInterrupts = null;
+            currentInterruptDeadline = null;
+
+            updateUI();
+            broadcastGameState(nextEvent(voicePhrase, playerIdx));
+
+            if (type === 'KAN') {
+                isAfterKan = true;
+                setTimeout(() => drawTileForCurrentPlayer(), 250);
+                return;
+            }
+
+            if (p.isAI) {
+                setTimeout(() => aiProcessTurn(null), 600);
+            }
+        }
+
+        function getChowCombinations(hand, tile) {
+            const type = tile.slice(-1);
+            if (type === 'z') return [];
+            const num = parseInt(tile);
+            const hasTile = (n) => hand.includes(`${n}${type}`);
+            let combos = [];
+
+            if (hasTile(num - 2) && hasTile(num - 1)) combos.push([`${num-2}${type}`, `${num-1}${type}`]);
+            if (hasTile(num - 1) && hasTile(num + 1)) combos.push([`${num-1}${type}`, `${num+1}${type}`]);
+            if (hasTile(num + 1) && hasTile(num + 2)) combos.push([`${num+1}${type}`, `${num+2}${type}`]);
+
+            return combos;
+        }
+
+        function showChowPicker(combos) {
+            const modal = document.getElementById('chow-modal');
+            modal.querySelector('h3').innerText = '選擇上牌組合 (Chow Options)';
+            const container = document.getElementById('chow-options');
+            container.innerHTML = '';
+            combos.forEach(combo => {
+                const btn = document.createElement('button');
+                btn.className = "bg-emerald-800 hover:bg-emerald-700 border-2 border-amber-400 p-3 rounded-2xl flex items-center justify-center space-x-2";
+                btn.innerHTML = `
+                    <div class="w-10 h-14 bg-white rounded flex items-center justify-center">${getTileSVG(combo[0])}</div>
+                    <div class="w-10 h-14 bg-white rounded flex items-center justify-center">${getTileSVG(combo[1])}</div>
+                    <span class="text-xl font-black text-amber-300 ml-4">上這組</span>
+                `;
+                btn.onclick = () => {
+                    modal.classList.add('hidden');
+                    if (netMode === 'GUEST' && hostConn && hostConn.open) {
+                        guestRemotePrompt = null;
+                        hostConn.send({ type: 'PLAYER_ACTION', action: 'CHOW', payload: combo });
+                    } else {
+                        performActionForSeat(mySeat, 'CHOW', combo);
+                    }
+                };
+                container.appendChild(btn);
+            });
+            modal.classList.remove('hidden');
+        }
+
+        function showSelfKanPicker(kanOptions) {
+            const modal = document.getElementById('chow-modal');
+            modal.querySelector('h3').innerText = '選擇槓牌 (Kong Options)';
+            const container = document.getElementById('chow-options');
+            container.innerHTML = '';
+            kanOptions.forEach(opt => {
+                const btn = document.createElement('button');
+                btn.className = "bg-purple-800 hover:bg-purple-700 border-2 border-amber-400 p-3 rounded-2xl flex items-center justify-center space-x-2";
+                const label = opt.kind === 'CONCEALED' ? '暗槓' : '加槓';
+                btn.innerHTML = `
+                    <div class="w-10 h-14 bg-white rounded flex items-center justify-center">${getTileSVG(opt.tile)}</div>
+                    <span class="text-xl font-black text-amber-300 ml-4">${label} ${getTileName(opt.tile)}</span>
+                `;
+                btn.onclick = () => {
+                    modal.classList.add('hidden');
+                    if (netMode === 'GUEST' && hostConn && hostConn.open) {
+                        guestRemotePrompt = null;
+                        hostConn.send({ type: 'PLAYER_ACTION', action: 'SELF_KAN', payload: opt });
+                    } else {
+                        performActionForSeat(mySeat, 'SELF_KAN', opt);
+                    }
+                };
+                container.appendChild(btn);
+            });
+            modal.classList.remove('hidden');
+        }
+
+        function closeChowModal() {
+            document.getElementById('chow-modal').classList.add('hidden');
+            if (netMode === 'GUEST') {
+                if (guestRemotePrompt) showInterruptActionBar(guestRemotePrompt);
+                return;
+            }
+            if (gamePhase === "DISCARD" && turnIndex === mySeat && pendingSelfKanOptions.length > 0) {
+                const me = players[mySeat];
+                const evalRes = evaluateHand(me.hand, me.melds, roundWind, me.wind, true);
+                showInterruptActionBar({
+                    canHu: evalRes.canWin && evalRes.fan >= minFanRule,
+                    canKan: true,
+                    canPong: false,
+                    canChow: false,
+                    isSelfDraw: true,
+                    deadline: null
+                });
+                return;
+            }
+            const humanInterrupt = pendingInterrupts && pendingInterrupts.find(opt => opt.playerIdx === mySeat && !opt.resolved);
+            if (humanInterrupt) {
+                showInterruptActionBar({
+                    canHu: humanInterrupt.canHu,
+                    canKan: humanInterrupt.canKan,
+                    canPong: humanInterrupt.canPong,
+                    canChow: humanInterrupt.canChow,
+                    chowCombos: humanInterrupt.chowCombos,
+                    isSelfDraw: false,
+                    deadline: currentInterruptDeadline
+                });
+            }
+        }
+
+        /* ==========================================================================
+           6. CANTONESE MAHJONG EVALUATOR & FAN CALCULATOR
+           ========================================================================== */
+        const THIRTEEN_ORPHANS = ['1m','9m','1p','9p','1s','9s','1z','2z','3z','4z','5z','6z','7z'];
+
+        function checkThirteenOrphans(tiles, melds) {
+            if (melds.length > 0 || tiles.length !== 14) return false;
+            const unique = new Set(tiles);
+            if (unique.size !== 13) return false;
+            return THIRTEEN_ORPHANS.every(req => unique.has(req));
+        }
+
+        function evaluateHand(hand, melds, roundWind, selfWind, isSelfDraw) {
+            if (!hand || hand.includes('BACK')) return { canWin: false, fan: 0, yaku: [] };
+            const sortedTiles = sortHand([...hand]);
+
+            if (checkThirteenOrphans(sortedTiles, melds)) {
+                const yaku = [{ name: "十三么", fan: 13 }];
+                if (isSelfDraw) yaku.push({ name: "自摸", fan: 1 });
+                return { canWin: true, fan: 13, yaku };
+            }
+
+            const isStandardWin = checkStandardWin(sortedTiles);
+            if (!isStandardWin) {
+                return { canWin: false, fan: 0, yaku: [] };
+            }
+
+            let fanItems = [];
+
+            if (isAllSequencesWin(sortedTiles, melds)) {
+                fanItems.push({ name: "平糊", fan: 1 });
+            }
+            if (melds.length === 0 && !isSelfDraw) {
+                fanItems.push({ name: "門前清", fan: 1 });
+            }
+            if (isSelfDraw) {
+                fanItems.push({ name: "自摸", fan: 1 });
+                if (isAfterKan) fanItems.push({ name: "槓上自摸", fan: 1 });
+            }
+            const currentWallLeft = netMode === 'GUEST' ? guestWallCount : wall.length;
+            if (currentWallLeft === 0) {
+                fanItems.push({ name: "海底撈月", fan: 1 });
+            }
+            if (isDuiDuiHu(sortedTiles, melds)) {
+                fanItems.push({ name: "對對糊", fan: 3 });
+            }
+            if (isZiYiSe(sortedTiles, melds)) {
+                fanItems.push({ name: "字一色", fan: 10 });
+            } else if (isHunYiSe(sortedTiles, melds)) {
+                fanItems.push({ name: "混一色", fan: 3 });
+            } else if (isQingYiSe(sortedTiles, melds)) {
+                fanItems.push({ name: "清一色", fan: 7 });
+            }
+
+            const honorFan = countHonorMelds(sortedTiles, melds, roundWind, selfWind);
+            fanItems.push(...honorFan);
+
+            let totalFan = fanItems.reduce((acc, curr) => acc + curr.fan, 0);
+            if (totalFan > 13) totalFan = 13;
+
+            return { canWin: true, fan: totalFan, yaku: fanItems };
+        }
+
+        function checkStandardWin(tiles) {
+            if (tiles.length === 0) return true;
+            if (tiles.length % 3 === 2) {
+                const unique = [...new Set(tiles)];
+                for (let u of unique) {
+                    if (tiles.filter(t => t === u).length >= 2) {
+                        let rem = [...tiles];
+                        rem.splice(rem.indexOf(u), 1);
+                        rem.splice(rem.indexOf(u), 1);
+                        if (checkStandardWin(rem)) return true;
+                    }
+                }
+                return false;
+            }
+            const first = tiles[0];
+            if (tiles.filter(t => t === first).length >= 3) {
+                let rem = [...tiles];
+                rem.splice(rem.indexOf(first), 1);
+                rem.splice(rem.indexOf(first), 1);
+                rem.splice(rem.indexOf(first), 1);
+                if (checkStandardWin(rem)) return true;
+            }
+            const type = first.slice(-1);
+            const num = parseInt(first);
+            if (type !== 'z') {
+                const t2 = `${num + 1}${type}`;
+                const t3 = `${num + 2}${type}`;
+                if (tiles.includes(t2) && tiles.includes(t3)) {
+                    let rem = [...tiles];
+                    rem.splice(rem.indexOf(first), 1);
+                    rem.splice(rem.indexOf(t2), 1);
+                    rem.splice(rem.indexOf(t3), 1);
+                    if (checkStandardWin(rem)) return true;
+                }
+            }
+            return false;
+        }
+
+        function isAllSequencesWin(sortedTiles, melds) {
+            if (!melds.every(m => m.type === 'CHOW')) return false;
+            function canDecomposeSequencesOnly(tiles) {
+                if (tiles.length === 0) return true;
+                if (tiles.length % 3 === 2) {
+                    const unique = [...new Set(tiles)];
+                    for (const u of unique) {
+                        if (tiles.filter(t => t === u).length >= 2) {
+                            const rem = [...tiles];
+                            rem.splice(rem.indexOf(u), 1);
+                            rem.splice(rem.indexOf(u), 1);
+                            if (canDecomposeSequencesOnly(rem)) return true;
+                        }
+                    }
+                    return false;
+                }
+                const first = tiles[0];
+                const type = first.slice(-1);
+                if (type === 'z') return false;
+                const num = parseInt(first);
+                const t2 = `${num + 1}${type}`;
+                const t3 = `${num + 2}${type}`;
+                if (tiles.includes(t2) && tiles.includes(t3)) {
+                    const rem = [...tiles];
+                    rem.splice(rem.indexOf(first), 1);
+                    rem.splice(rem.indexOf(t2), 1);
+                    rem.splice(rem.indexOf(t3), 1);
+                    return canDecomposeSequencesOnly(rem);
+                }
+                return false;
+            }
+            return canDecomposeSequencesOnly(sortedTiles);
+        }
+
+        function isDuiDuiHu(hand, melds) {
+            if (!melds.every(m => m.type === 'PONG' || m.type === 'KAN')) return false;
+            const counts = {};
+            hand.forEach(t => counts[t] = (counts[t] || 0) + 1);
+            let pairs = 0;
+            for (const c of Object.values(counts)) {
+                if (c === 2) pairs++;
+                else if (c !== 3 && c !== 4) return false;
+            }
+            return pairs === 1;
+        }
+
+        function isZiYiSe(hand, melds) {
+            const allTiles = [...hand, ...melds.flatMap(m => m.tiles)];
+            return allTiles.every(t => t.endsWith('z'));
+        }
+
+        function isHunYiSe(hand, melds) {
+            const allTiles = [...hand, ...melds.flatMap(m => m.tiles)];
+            const suits = new Set(allTiles.filter(t => !t.endsWith('z')).map(t => t.slice(-1)));
+            const hasHonors = allTiles.some(t => t.endsWith('z'));
+            return suits.size === 1 && hasHonors;
+        }
+
+        function isQingYiSe(hand, melds) {
+            const allTiles = [...hand, ...melds.flatMap(m => m.tiles)];
+            const suits = new Set(allTiles.map(t => t.slice(-1)));
+            return suits.size === 1 && !suits.has('z');
+        }
+
+        function countHonorMelds(hand, melds, roundWind, selfWind) {
+            const items = [];
+            const counts = {};
+            hand.forEach(t => counts[t] = (counts[t] || 0) + 1);
+            melds.forEach(m => {
+                if (m.type === 'PONG' || m.type === 'KAN') {
+                    counts[m.tiles[0]] = (counts[m.tiles[0]] || 0) + 3;
+                }
+            });
+
+            const dragonNames = { '5z': '紅中', '6z': '發財', '7z': '白板' };
+            let dragonTriplets = 0, dragonPairs = 0;
+            ['5z', '6z', '7z'].forEach(d => {
+                if ((counts[d] || 0) >= 3) {
+                    dragonTriplets++;
+                    items.push({ name: dragonNames[d], fan: 1 });
+                } else if ((counts[d] || 0) === 2) {
+                    dragonPairs++;
+                }
+            });
+
+            if (dragonTriplets === 3) items.push({ name: '大三元', fan: 8 });
+            else if (dragonTriplets === 2 && dragonPairs === 1) items.push({ name: '小三元', fan: 5 });
+
+            let windTriplets = 0, windPairs = 0;
+            ['1z', '2z', '3z', '4z'].forEach(w => {
+                if ((counts[w] || 0) >= 3) windTriplets++;
+                else if ((counts[w] || 0) === 2) windPairs++;
+            });
+
+            if (windTriplets === 4) items.push({ name: '大四喜', fan: 13 });
+            else if (windTriplets === 3 && windPairs === 1) items.push({ name: '小四喜', fan: 10 });
+
+            const roundWindTile = `${(roundWind % 4) + 1}z`;
+            const selfWindTile = `${(selfWind % 4) + 1}z`;
+            const windLabels = { '1z': '東風', '2z': '南風', '3z': '西風', '4z': '北風' };
+
+            if ((counts[roundWindTile] || 0) >= 3) items.push({ name: `圈風 (${windLabels[roundWindTile]})`, fan: 1 });
+            if ((counts[selfWindTile] || 0) >= 3) items.push({ name: `門風 (${windLabels[selfWindTile]})`, fan: 1 });
+
+            return items;
+        }
+
+        /* ==========================================================================
+           7. TENPAI (聽牌) HINT CALCULATOR
+           ========================================================================== */
+        const ALL_UNIQUE_TILES = [
+            '1m','2m','3m','4m','5m','6m','7m','8m','9m',
+            '1p','2p','3p','4p','5p','6p','7p','8p','9p',
+            '1s','2s','3s','4s','5s','6s','7s','8s','9s',
+            '1z','2z','3z','4z','5z','6z','7z'
+        ];
+
+        function checkTenpai(hand, melds) {
+            if (!hand || hand.includes('BACK') || hand.length % 3 !== 1) return [];
+            const waits = [];
+            for (const candidate of ALL_UNIQUE_TILES) {
+                const existingCount = hand.filter(t => t === candidate).length;
+                if (existingCount >= 4) continue;
+                const testHand = sortHand([...hand, candidate]);
+                const res = evaluateHand(testHand, melds, roundWind, players[mySeat].wind, false);
+                if (res.canWin) {
+                    waits.push({ tile: candidate, fan: res.fan });
+                }
+            }
+            return waits;
+        }
+
+        /* ==========================================================================
+           8. PERSPECTIVE-MAPPED RENDERERS (Relative UI Slot 0..3 -> Canonical Seat)
+           ========================================================================== */
+        let highlightedTileCode = null;
+
+        function getCanonicalSeatForUISlot(uiSlot) {
+            return (mySeat + uiSlot) % 4;
+        }
+
+        function setHighlightedTile(tileCode) {
+            highlightedTileCode = tileCode;
+            document.querySelectorAll('[data-tile]').forEach(el => {
+                if (tileCode && el.getAttribute('data-tile') === tileCode) {
+                    el.classList.add('highlighted');
+                } else {
+                    el.classList.remove('highlighted');
+                }
+            });
+        }
+
+        function renderHumanHand() {
+            const container = document.getElementById('hand-0');
+            if (!container) return;
+            container.innerHTML = '';
+
+            const me = players[mySeat];
+            if (!me) return;
+            const hand = me.hand;
+            const canDiscard = turnIndex === mySeat && gamePhase === "DISCARD" && hand.length % 3 === 2;
+
+            hand.forEach((tile, idx) => {
+                const div = document.createElement('div');
+                const isDrawnGap = canDiscard && idx === hand.length - 1;
+                const isSelected = selectedTileIndex === idx;
+                div.className = `mj-tile mj-tile-south p-0 relative ${isDrawnGap ? 'ml-2 md:ml-3' : ''} ${isSelected ? 'selected' : ''}`;
+                div.setAttribute('data-tile', tile);
+                div.innerHTML = getTileSVG(tile);
+
+                if (canDiscard) {
+                    const remaining = [...hand];
+                    remaining.splice(idx, 1);
+                    if (checkTenpai(remaining, me.melds).length > 0) {
+                        const dot = document.createElement('span');
+                        dot.className = "absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-400 border border-slate-900 shadow";
+                        dot.title = "打出此牌即可聽牌";
+                        div.appendChild(dot);
+                    }
+                }
+
+                if (canDiscard && isSelected) {
+                    const tag = document.createElement('span');
+                    tag.className = "absolute -top-5 left-1/2 -translate-x-1/2 bg-amber-400 text-slate-950 font-black text-[10px] px-1.5 py-0.5 rounded shadow whitespace-nowrap pointer-events-none z-20";
+                    tag.innerText = "再按打出";
+                    div.appendChild(tag);
+                }
+
+                div.onmouseenter = () => setHighlightedTile(tile);
+                div.onmouseleave = () => setHighlightedTile(null);
+                div.onclick = () => {
+                    setHighlightedTile(tile);
+                    if (canDiscard) {
+                        if (selectedTileIndex === idx) {
+                            humanDiscardTile(idx);
+                        } else {
+                            selectedTileIndex = idx;
+                            renderHumanHand();
+                        }
+                    } else {
+                        selectedTileIndex = selectedTileIndex === idx ? null : idx;
+                        renderHumanHand();
+                    }
+                };
+
+                container.appendChild(div);
+            });
+        }
+
+        function renderOpponentHand(uiSlot) {
+            const container = document.getElementById(`hand-${uiSlot}`);
+            if (!container) return;
+            container.innerHTML = '';
+
+            const seatIdx = getCanonicalSeatForUISlot(uiSlot);
+            const count = players[seatIdx].hand.length;
+            const isVertical = uiSlot === 1 || uiSlot === 3;
+
+            for (let i = 0; i < count; i++) {
+                const div = document.createElement('div');
+                div.className = isVertical
+                    ? "mj-tile back opp-tile-vertical w-4 h-2 sm:w-8 sm:h-3.5 pointer-events-none"
+                    : "mj-tile back opp-tile-horizontal w-3.5 h-5 sm:w-7 sm:h-10 pointer-events-none";
+                container.appendChild(div);
+            }
+        }
+
+        function renderRiver(uiSlot) {
+            const container = document.getElementById(`river-${uiSlot}`);
+            if (!container) return;
+            container.innerHTML = '';
+
+            const seatIdx = getCanonicalSeatForUISlot(uiSlot);
+            const river = players[seatIdx].river;
+            river.forEach((tile, idx) => {
+                const div = document.createElement('div');
+                const isLatest = seatIdx === lastDiscarder && idx === river.length - 1;
+                div.className = `river-tile river-tile-item w-[21px] h-[28px] sm:w-8 sm:h-11 p-0 flex items-center justify-center cursor-pointer ${isLatest ? 'ring-2 ring-amber-400' : ''}`;
+                div.setAttribute('data-tile', tile);
+                div.innerHTML = getTileSVG(tile);
+                div.onmouseenter = () => setHighlightedTile(tile);
+                div.onmouseleave = () => setHighlightedTile(null);
+                container.appendChild(div);
+            });
+        }
+
+        function renderMelds(uiSlot) {
+            const container = document.getElementById(`melds-${uiSlot}`);
+            if (!container) return;
+            container.innerHTML = '';
+
+            const seatIdx = getCanonicalSeatForUISlot(uiSlot);
+            const isVertical = uiSlot === 1 || uiSlot === 3;
+            players[seatIdx].melds.forEach(meld => {
+                const group = document.createElement('div');
+                group.className = "flex space-x-0.5 bg-black/40 p-0.5 rounded border border-emerald-600/50";
+                meld.tiles.forEach((tile, tIdx) => {
+                    const div = document.createElement('div');
+                    const isConcealedBack = meld.concealed && (tIdx === 0 || tIdx === 3);
+                    if (isConcealedBack) {
+                        div.className = isVertical
+                            ? "mj-tile back w-4 h-6 sm:w-7 sm:h-9 pointer-events-none"
+                            : "mj-tile back w-[22px] h-[30px] sm:w-9 sm:h-12 pointer-events-none";
+                    } else {
+                        div.className = isVertical
+                            ? "river-tile w-4 h-6 sm:w-7 sm:h-9 p-0 flex items-center justify-center"
+                            : "river-tile w-[22px] h-[30px] sm:w-9 sm:h-12 p-0 flex items-center justify-center";
+                        div.setAttribute('data-tile', tile);
+                        div.innerHTML = getTileSVG(tile);
+                        div.onmouseenter = () => setHighlightedTile(tile);
+                        div.onmouseleave = () => setHighlightedTile(null);
+                    }
+                    group.appendChild(div);
+                });
+                container.appendChild(group);
+            });
+        }
+
+        /* ==========================================================================
+           9. MASTER UI UPDATER, SETTLEMENT & INITIALIZATION
+           ========================================================================== */
+        function updateUI() {
+            const wallCountEl = document.getElementById('wall-count');
+            if (wallCountEl) {
+                wallCountEl.innerText = netMode === 'GUEST' ? guestWallCount : wall.length;
+            }
+
+            const roundWindName = WIND_NAMES[roundWind % 4];
+            const roundNumName = WIND_NAMES[(roundNumber - 1) % 4];
+            const dealerName = players[dealerIndex] ? players[dealerIndex].name.split(' ')[0] : '東家';
+
+            const roundDisplayEl = document.getElementById('round-wind-display');
+            if (roundDisplayEl) {
+                roundDisplayEl.innerText = `${roundWindName}圈 ${roundNumName}局 (莊: ${dealerName})`;
+            }
+
+            const centerWindEl = document.getElementById('center-wind-text');
+            if (centerWindEl) centerWindEl.innerText = `${roundWindName}圈`;
+
+            const turnIndicatorEl = document.getElementById('center-turn-indicator');
+            if (turnIndicatorEl) {
+                if (gamePhase === 'IDLE') {
+                    turnIndicatorEl.innerText = '等待開局...';
+                } else if (players[turnIndex]) {
+                    turnIndicatorEl.innerText = turnIndex === mySeat ? '輪到：你出牌' : `輪到：${players[turnIndex].name}`;
+                }
+            }
+
+            for (let uiSlot = 0; uiSlot < 4; uiSlot++) {
+                const seatIdx = getCanonicalSeatForUISlot(uiSlot);
+                const p = players[seatIdx];
+                if (!p) continue;
+
+                const badgeEl = document.getElementById(`badge-${uiSlot}`);
+                if (badgeEl) {
+                    badgeEl.innerText = WIND_NAMES[p.wind % 4] || '東';
+                    if (seatIdx === turnIndex && gamePhase === "DISCARD") {
+                        badgeEl.classList.add('active-player-glow');
+                    } else {
+                        badgeEl.classList.remove('active-player-glow');
+                    }
+                }
+
+                const nameEl = document.getElementById(`name-${uiSlot}`);
+                if (nameEl) {
+                    nameEl.innerText = p.name;
+                }
+
+                const scoreEl = document.getElementById(`score-${uiSlot}`);
+                if (scoreEl) {
+                    scoreEl.innerText = (uiSlot === 0 || uiSlot === 2)
+                        ? `${p.score.toLocaleString()} 分`
+                        : `${p.score.toLocaleString()}`;
+                }
+
+                const dealerEl = document.getElementById(`dealer-${uiSlot}`);
+                if (dealerEl) {
+                    if (seatIdx === dealerIndex) dealerEl.classList.remove('hidden');
+                    else dealerEl.classList.add('hidden');
+                }
+            }
+
+            renderHumanHand();
+            renderOpponentHand(1);
+            renderOpponentHand(2);
+            renderOpponentHand(3);
+            for (let uiSlot = 0; uiSlot < 4; uiSlot++) {
+                renderRiver(uiSlot);
+                renderMelds(uiSlot);
+            }
+
+            const tenpaiBanner = document.getElementById('tenpai-banner');
+            const tenpaiText = document.getElementById('tenpai-text');
+            const me = players[mySeat];
+            if (tenpaiBanner && tenpaiText && me) {
+                if (me.hand.length % 3 === 1 && gamePhase !== "GAME_OVER" && gamePhase !== "IDLE") {
+                    const waits = checkTenpai(me.hand, me.melds);
+                    if (waits.length > 0) {
+                        const visibleTiles = [
+                            ...me.hand,
+                            ...players.flatMap(p => p.river),
+                            ...players.flatMap(p => p.melds.flatMap(m => m.tiles))
+                        ];
+                        let totalRemaining = 0;
+                        const waitLabels = waits.map(w => {
+                            const used = visibleTiles.filter(t => t === w.tile).length;
+                            const left = Math.max(0, 4 - used);
+                            totalRemaining += left;
+                            return `${getTileName(w.tile)}(${left}張)`;
+                        });
+                        const maxFan = Math.max(...waits.map(w => w.fan));
+                        tenpaiText.innerText = `聽牌中！等待：${waitLabels.join('、')} (共${totalRemaining}張) [最高${maxFan}番]`;
+                        tenpaiBanner.classList.remove('hidden');
+                    } else {
+                        tenpaiBanner.classList.add('hidden');
+                    }
+                } else {
+                    tenpaiBanner.classList.add('hidden');
+                }
+            }
+        }
+
+        function calculateFanPoints(fan) {
+            const table = {
+                0: 200, 1: 400, 2: 800, 3: 1600, 4: 3200, 5: 4800,
+                6: 6400, 7: 9600, 8: 12800, 9: 12800, 10: 19200,
+                11: 19200, 12: 19200, 13: 25600
+            };
+            return table[Math.min(13, Math.max(0, fan))] || 1600;
+        }
+
+        function triggerWin(winnerIdx, isSelfDraw, voicePhrase = '') {
+            clearInterruptTimers();
+            gamePhase = "GAME_OVER";
+            hideActionBar();
+
+            const winner = players[winnerIdx];
+            const winningHand = isSelfDraw ? [...winner.hand] : [...winner.hand, lastDiscardedTile];
+            sortHand(winningHand);
+
+            const evalRes = evaluateHand(winningHand, winner.melds, roundWind, winner.wind, isSelfDraw);
+            const finalFan = Math.max(minFanRule, evalRes.fan);
+            const basePoints = calculateFanPoints(finalFan);
+
+            let totalWon = 0;
+            if (isSelfDraw) {
+                const perLoser = Math.round(basePoints / 2);
+                players.forEach((p, idx) => {
+                    if (idx !== winnerIdx) {
+                        p.score -= perLoser;
+                        totalWon += perLoser;
+                    }
+                });
+                winner.score += totalWon;
+            } else {
+                totalWon = basePoints;
+                players[lastDiscarder].score -= totalWon;
+                winner.score += totalWon;
+            }
+
+            if (winnerIdx !== mySeat) {
+                speakCantonese(voicePhrase || (isSelfDraw ? "自摸！" : "食糊！"));
+            }
+
+            lastSettlementData = {
+                isDrawGame: false,
+                winnerIdx,
+                winnerName: winner.name,
+                isSelfDraw,
+                discarderName: isSelfDraw ? '' : players[lastDiscarder].name,
+                melds: JSON.parse(JSON.stringify(winner.melds)),
+                winningHand,
+                lastWinTile: isSelfDraw ? null : lastDiscardedTile,
+                yaku: evalRes.yaku.length > 0 ? evalRes.yaku : [{ name: "雞糊", fan: 0 }],
+                finalFan,
+                totalWon
+            };
+
+            renderSettlementModalFromData(lastSettlementData);
+            updateUI();
+            broadcastGameState(nextEvent(voicePhrase || (isSelfDraw ? "自摸！" : "食糊！"), winnerIdx));
+        }
+
+        function renderSettlementModalFromData(data) {
+            if (!data) return;
+            const nextBtn = document.getElementById('next-round-btn');
+            const guestWait = document.getElementById('guest-next-round-wait');
+            if (netMode === 'GUEST') {
+                nextBtn.classList.add('hidden');
+                guestWait.classList.remove('hidden');
+            } else {
+                nextBtn.classList.remove('hidden');
+                guestWait.classList.add('hidden');
+            }
+
+            if (data.isDrawGame) {
+                document.getElementById('settlement-title').innerText = "流局 (荒牌)";
+                document.getElementById('settlement-subtitle').innerText = "牌牆已全部摸完，本局無人食糊";
+                document.getElementById('winning-hand-display').innerHTML = '<span class="text-emerald-300 font-bold text-base sm:text-lg">和局收場，分數不變</span>';
+                document.getElementById('fan-list').innerHTML = '<li class="text-slate-300">無番數結算</li>';
+                document.getElementById('total-score-display').innerText = "總計：0 番 (0 分)";
+                document.getElementById('settlement-modal').classList.remove('hidden');
+                return;
+            }
+
+            document.getElementById('settlement-title').innerText = data.winnerIdx === mySeat
+                ? "🎉 恭喜食糊！"
+                : `🀄 ${data.winnerName} 食糊！`;
+            document.getElementById('settlement-subtitle').innerText = data.isSelfDraw
+                ? `【${data.winnerName}】 自摸食糊`
+                : `【${data.winnerName}】 食糊 (出銃：${data.discarderName})`;
+
+            const handDisplay = document.getElementById('winning-hand-display');
+            handDisplay.innerHTML = '';
+
+            (data.melds || []).forEach(m => {
+                const grp = document.createElement('div');
+                grp.className = "flex space-x-0.5 bg-black/50 p-1 rounded-lg border border-amber-500/40 mr-1.5";
+                m.tiles.forEach(t => {
+                    const div = document.createElement('div');
+                    div.className = "mj-tile w-8 h-11 sm:w-11 sm:h-15 p-0.5 pointer-events-none";
+                    div.innerHTML = getTileSVG(t);
+                    grp.appendChild(div);
+                });
+                handDisplay.appendChild(grp);
+            });
+
+            (data.winningHand || []).forEach((t, idx) => {
+                const div = document.createElement('div');
+                const isLastWinTile = !data.isSelfDraw && t === data.lastWinTile && idx === data.winningHand.lastIndexOf(t);
+                div.className = `mj-tile w-8 h-12 sm:w-12 sm:h-16 p-0.5 pointer-events-none ${isLastWinTile ? 'ring-4 ring-amber-400 ml-1.5' : ''}`;
+                div.innerHTML = getTileSVG(t);
+                handDisplay.appendChild(div);
+            });
+
+            const fanList = document.getElementById('fan-list');
+            fanList.innerHTML = '';
+            (data.yaku || []).forEach(item => {
+                const li = document.createElement('li');
+                li.className = "flex justify-between items-center border-b border-emerald-900/60 pb-1";
+                li.innerHTML = `<span>${item.name}</span><span class="text-amber-400 font-black">${item.fan} 番</span>`;
+                fanList.appendChild(li);
+            });
+
+            document.getElementById('total-score-display').innerText = `總計：${data.finalFan} 番 (${data.totalWon.toLocaleString()} 分)`;
+            document.getElementById('settlement-modal').classList.remove('hidden');
+        }
+
+        function handleDrawGame() {
+            clearInterruptTimers();
+            gamePhase = "GAME_OVER";
+            hideActionBar();
+            lastSettlementData = { isDrawGame: true };
+            renderSettlementModalFromData(lastSettlementData);
+            updateUI();
+            broadcastGameState(nextEvent("流局", 0));
+        }
+
+        function nextRound() {
+            if (netMode === 'GUEST') return;
+            const dealerWon = lastSettlementData && !lastSettlementData.isDrawGame && lastSettlementData.winnerIdx === dealerIndex;
+            if (!dealerWon) {
+                dealerIndex = (dealerIndex + 1) % 4;
+                roundNumber++;
+                if (roundNumber > 4) {
+                    roundNumber = 1;
+                    roundWind = (roundWind + 1) % 4;
+                }
+            }
+            startNewGame();
+        }
+
+        // Keyboard shortcuts for desktop players
+        document.addEventListener('keydown', (e) => {
+            if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) {
+                return;
+            }
+            if (!document.getElementById('action-bar').classList.contains('hidden')) {
+                const key = e.key.toLowerCase();
+                if (key === 'h' && document.getElementById('btn-hu').style.display !== 'none') onActionClick('HU');
+                else if (key === 'k' && document.getElementById('btn-kan').style.display !== 'none') onActionClick('KAN');
+                else if (key === 'p' && document.getElementById('btn-pong').style.display !== 'none') onActionClick('PONG');
+                else if (key === 'c' && document.getElementById('btn-chow').style.display !== 'none') onActionClick('CHOW');
+                else if (e.code === 'Space' && document.getElementById('btn-pass').style.display !== 'none') {
+                    e.preventDefault();
+                    onActionClick('PASS');
+                }
+                return;
+            }
+            if (turnIndex === mySeat && gamePhase === "DISCARD" && players[mySeat].hand.length % 3 === 2) {
+                const num = parseInt(e.key);
+                if (num >= 1 && num <= 9 && num <= players[mySeat].hand.length) {
+                    humanDiscardTile(num - 1);
+                } else if (e.key === '0' && players[mySeat].hand.length >= 10) {
+                    humanDiscardTile(9);
+                } else if (e.key === 'Enter' && selectedTileIndex !== null) {
+                    humanDiscardTile(selectedTileIndex);
+                }
+            }
+        });
+
+        window.onload = function () {
+            try {
+                const savedNick = localStorage.getItem('hk_mj_nickname');
+                if (savedNick) {
+                    document.getElementById('player-nickname-input').value = savedNick;
+                }
+            } catch (e) {}
+
+            updateLandscapeButtonLabel();
+
+            const params = new URLSearchParams(window.location.search);
+            const roomParam = params.get('room');
+            if (roomParam && /^\d{4}$/.test(roomParam)) {
+                document.getElementById('join-room-code-input').value = roomParam;
+                setLobbyStatus(`📩 偵測到房間邀請 (${roomParam})，輸入暱稱後撳「加入房間」即可！`);
+            }
+            openLobbyModal();
+        };
+    </script>
+</body>
+</html>
